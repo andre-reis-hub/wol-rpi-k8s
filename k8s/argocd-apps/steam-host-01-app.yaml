@@ -18,3 +18,7 @@ spec:
     repoURL: https://github.com/andre-reis-hub/wol-rpi-k8s.git
   syncPolicy:
     automated: {}
+    syncOptions:
+      # Sem isto, um sync causado por outra mudanca aplica o replicas: 0 do Git
+      # e desliga o pod ligado pelo painel (ignoreDifferences so afeta o diff).
+      - RespectIgnoreDifferences=true
