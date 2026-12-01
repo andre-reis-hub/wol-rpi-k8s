@@ -27,7 +27,10 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: steam-headless
-          image: josh5/steam-headless:2.44.20261019.1
+          # Linha "debian" = a documentada no GitHub (supervisor, noVNC :8083, /home/default).
+          # A linha 2.44.x (Fedora/systemd/Wayland, UI na :8483) nao tem doc publica e
+          # nao sobe no k8s (systemd monta /run por cima do env do init). Ver docs/steam-host.md.
+          image: josh5/steam-headless:debian-1.0.3@sha256:b682c3fbd296af7e51a313f0ee6b62fedcb02a67bb37a565e65ef37d0d936b7f
           securityContext:
             # Necessario: /dev/uinput, /dev/fuse e os /dev/input/event* criados
             # na hora pelos controles virtuais (Sunshine/Remote Play), c 13:*.
@@ -58,6 +61,14 @@ spec:
               value: "primary"
             - name: WEB_UI_MODE
               value: "vnc"
+            # Basic auth no desktop web (noVNC)
+            - name: WEBUI_USER
+              value: "admin"
+            - name: WEBUI_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: steam-host-secrets
+                  key: WEBUI_PASS
             - name: ENABLE_VNC_AUDIO
               value: "false"
             - name: PORT_NOVNC_WEB
@@ -98,6 +109,11 @@ spec:
           volumeMounts:
             - name: home
               mountPath: /home/default
+              subPath: home
+            # Biblioteca de jogos (steamapps): fora do backup, baixa de novo
+            - name: home
+              mountPath: /mnt/games
+              subPath: games
             - name: input-devices
               mountPath: /dev/input
             - name: dshm

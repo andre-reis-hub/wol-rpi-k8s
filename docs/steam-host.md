@@ -17,12 +17,14 @@ amigos --Steam Link (internet, relay Valve)--> Steam  privileged, runtimeClass n
                                                |  nvidia.com/gpu: 1)
 LAN --http :8083--> noVNC (desktop Xfce) ------+  Xorg proprio :55 (dummy, sem monitor)
                                                   NVENC p/ encode, GPU p/ render
-PVC steam-host-home -> /var/lib/rancher/steam-host-01 (home do usuario "default")
+PVC steam-host-home -> /var/lib/rancher/steam-host-01/
+                         home/  -> /home/default (Steam, Sunshine, login)
+                         games/ -> /mnt/games    (biblioteca de jogos)
 ```
 
 | Peca | Onde |
 |---|---|
-| Imagem | `josh5/steam-headless:2.44.20261019.1` (tag fixa) |
+| Imagem | `josh5/steam-headless:debian-1.0.3@sha256:b682c3fb...` (tag + digest fixos) |
 | Base kustomize | `k8s/games/steam-host/base/` |
 | Instancia | `k8s/games/steam-host/overlays/steam-host-01/` (namespace, PV/PVC, nome) |
 | ArgoCD | `k8s/argocd-apps/steam-host-01-app.yaml` (ignora `/spec/replicas`) |
@@ -42,6 +44,21 @@ PVC steam-host-home -> /var/lib/rancher/steam-host-01 (home do usuario "default"
 - Teste: pod com `runtimeClassName: nvidia` + `limits: nvidia.com/gpu: 1`
   rodando `nvidia-smi -L` listou a GTX 1660 SUPER.
 
+### Escolha da imagem (linha debian, nao a 2.44)
+
+O Docker Hub tem duas linhas de tag do `josh5/steam-headless`:
+
+- `debian-*` (ex.: `debian-1.0.3`): construida do repo GitHub
+  `Steam-Headless/docker-steam-headless`; supervisor, Xorg :55, noVNC na 8083,
+  `/home/default`. E o que o README, os compose e o exemplo k8s documentam.
+- `2.44.*` (= `stable`/`latest` em 2026-10): outra base (Fedora 44, systemd como
+  PID 1, Wayland/KDE, "Steam Headless UI v3" na porta 8483, home
+  `/home/steamheadless`, volumes anonimos `/mnt/games` e `/var/lib/steam-headless`).
+  Sem codigo/doc publica. **Testada e descartada (2026-12-01)**: no k8s o systemd
+  monta um tmpfs novo em `/run` por cima do `/run/steam-headless/environment`
+  gravado pelo init, e `shinputd`/`pipewire` falham -> nada sobe. Alem disso
+  baixa 423 MB (libs 32-bit NVIDIA) a cada start para um volume anonimo no disco raiz.
+
 ### Por que privileged + hostNetwork
 
 - **privileged**: os controles virtuais (Sunshine e Remote Play) sao criados via
@@ -53,7 +70,7 @@ PVC steam-host-home -> /var/lib/rancher/steam-host-01 (home do usuario "default"
 
 | Servico | Portas |
 |---|---|
-| noVNC (desktop web) | 8083/tcp |
+| noVNC (desktop web, basic auth `admin` / `WEBUI_PASS`) | 8083/tcp |
 | Sunshine | 47984, 47989, 47990 (web admin, https), 48010/tcp; 47998-48000/udp |
 | Steam Remote Play | 27031-27036/udp; 27036-27037/tcp |
 
@@ -70,6 +87,7 @@ PVC steam-host-home -> /var/lib/rancher/steam-host-01 (home do usuario "default"
 ```bash
 kubectl -n steam-host-01 get secret steam-host-secrets -o jsonpath='{.data.SUNSHINE_PASS}' | base64 -d; echo
 kubectl -n steam-host-01 get secret steam-host-secrets -o jsonpath='{.data.USER_PASSWORD}' | base64 -d; echo
+kubectl -n steam-host-01 get secret steam-host-secrets -o jsonpath='{.data.WEBUI_PASS}' | base64 -d; echo
 ```
 
 ## Ligar / desligar
@@ -98,6 +116,13 @@ Ligue um servidor de jogo por vez (GPU unica e as portas sao do host).
 4. O amigo abre o link no celular; o app **Steam Link** conecta. Nao precisa ter o jogo.
 
 ## Troubleshooting
+
+- **GPU sumiu (`nvidia-smi`: "Unable to determine the device handle ... Unknown Error",
+  pod com "failed to get device handle from UUID")**: a GTX 1660 caiu do barramento
+  (Xid 79, `journalctl -k | grep Xid`). Problema de hardware recorrente, anterior a
+  este projeto (ver `docs/operacao/gpu-d3cold-note.md`); so volta com reboot. Mitigacao
+  instalada em 2026-12-01: `/etc/udev/rules.d/80-nvidia-no-d3cold.rules`
+  (`power/control=on`, `d3cold_allowed=0`).
 
 - **Xorg do container nao sobe ("failed to acquire modesetting permission")**:
   o gdm do host ja roda Xorg na mesma GPU. Pare o display manager:
