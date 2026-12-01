@@ -1,0 +1,36 @@
+# NVIDIA device plugin: anuncia nvidia.com/gpu no no andre-reis-hm570.
+# Fonte 1: chart oficial (versao fixa). Fonte 2: k8s/gpu (RuntimeClass nvidia).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: nvidia-device-plugin
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    namespace: nvidia-device-plugin
+    server: https://kubernetes.default.svc
+  sources:
+    - repoURL: https://nvidia.github.io/k8s-device-plugin
+      chart: nvidia-device-plugin
+      targetRevision: 0.20.1
+      helm:
+        valuesObject:
+          runtimeClassName: nvidia
+          # Sem NFD no cluster: fixa no unico no com GPU
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: In
+                        values:
+                          - andre-reis-hm570
+    - repoURL: https://github.com/andre-reis-hub/wol-rpi-k8s.git
+      targetRevision: HEAD
+      path: k8s/gpu
+  syncPolicy:
+    automated: {}
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,8 @@
+# RuntimeClass "nvidia": pods que pedem GPU rodam pelo runtime nvidia do
+# containerd (drop-in criado por `nvidia-ctk runtime configure`, em
+# /etc/containerd/conf.d/). O runtime padrao do no continua sendo runc.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: nvidia
+handler: nvidia
