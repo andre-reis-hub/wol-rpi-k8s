@@ -61,14 +61,14 @@ spec:
               value: "primary"
             - name: WEB_UI_MODE
               value: "vnc"
-            # Basic auth no desktop web (noVNC)
-            - name: WEBUI_USER
-              value: "admin"
-            - name: WEBUI_PASS
+            # Senha do VNC (noVNC na :8083 pede esta senha); ver start-x11vnc.sh.
+            # Nao usar WEBUI_USER/WEBUI_PASS: nesta imagem eles so sobrescrevem
+            # as credenciais do Sunshine, nao protegem o noVNC.
+            - name: VNC_PASS
               valueFrom:
                 secretKeyRef:
                   name: steam-host-secrets
-                  key: WEBUI_PASS
+                  key: VNC_PASS
             - name: ENABLE_VNC_AUDIO
               value: "false"
             - name: PORT_NOVNC_WEB
@@ -118,6 +118,9 @@ spec:
               mountPath: /dev/input
             - name: dshm
               mountPath: /dev/shm
+            - name: x11vnc-script
+              mountPath: /usr/bin/start-x11vnc.sh
+              subPath: start-x11vnc.sh
       volumes:
         - name: home
           persistentVolumeClaim:
@@ -126,6 +129,10 @@ spec:
           hostPath:
             path: /dev/input
             type: Directory
+        - name: x11vnc-script
+          configMap:
+            name: steam-host-x11vnc
+            defaultMode: 0755
         - name: dshm
           emptyDir:
             medium: Memory

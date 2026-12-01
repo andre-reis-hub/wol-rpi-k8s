@@ -70,7 +70,7 @@ O Docker Hub tem duas linhas de tag do `josh5/steam-headless`:
 
 | Servico | Portas |
 |---|---|
-| noVNC (desktop web, basic auth `admin` / `WEBUI_PASS`) | 8083/tcp |
+| noVNC (desktop web, pede a senha VNC `VNC_PASS`) | 8083/tcp |
 | Sunshine | 47984, 47989, 47990 (web admin, https), 48010/tcp; 47998-48000/udp |
 | Steam Remote Play | 27031-27036/udp; 27036-27037/tcp |
 
@@ -78,6 +78,17 @@ O Docker Hub tem duas linhas de tag do `josh5/steam-headless`:
   com o pod ligado, teclado/mouse fisicos do i9 tambem chegam no desktop do container.
 
 ### Seguranca
+
+- **x11vnc endurecido**: o `start-x11vnc.sh` original da imagem abre o VNC em
+  `[::]:5900` sem senha (com hostNetwork = qualquer aparelho da LAN). A base
+  monta por cima `k8s/games/steam-host/base/start-x11vnc.sh` (ConfigMap):
+  so `127.0.0.1` + senha `VNC_PASS` (limite do protocolo VNC: 8 caracteres).
+  O noVNC (8083) continua na LAN, mas pede essa senha. Verificar depois de
+  trocar a imagem: `ss -lnt | grep 5900` no host deve mostrar `127.0.0.1:...`.
+- `WEBUI_USER`/`WEBUI_PASS` **nao** protegem o noVNC nesta imagem; so sobrescrevem
+  as credenciais do Sunshine. Nao usar.
+- Moonlight nao acha o host sozinho (o Avahi do container conflita com o do host
+  na 5353): adicionar `192.168.15.14` manualmente.
 
 - O desktop (noVNC) controla uma conta Steam: **so LAN, nunca no cloudflared**.
 - Conta Steam dedicada ao servidor, sem cartao salvo. Login feito uma vez pelo
@@ -87,7 +98,7 @@ O Docker Hub tem duas linhas de tag do `josh5/steam-headless`:
 ```bash
 kubectl -n steam-host-01 get secret steam-host-secrets -o jsonpath='{.data.SUNSHINE_PASS}' | base64 -d; echo
 kubectl -n steam-host-01 get secret steam-host-secrets -o jsonpath='{.data.USER_PASSWORD}' | base64 -d; echo
-kubectl -n steam-host-01 get secret steam-host-secrets -o jsonpath='{.data.WEBUI_PASS}' | base64 -d; echo
+kubectl -n steam-host-01 get secret steam-host-secrets -o jsonpath='{.data.VNC_PASS}' | base64 -d; echo
 ```
 
 ## Ligar / desligar

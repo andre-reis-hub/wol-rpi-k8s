@@ -5,3 +5,8 @@ kind: Kustomization
 resources:
   - serviceaccount.yaml
   - deployment.yaml
+configMapGenerator:
+  # x11vnc so em localhost e com senha (ver o proprio script)
+  - name: steam-host-x11vnc
+    files:
+      - start-x11vnc.sh
