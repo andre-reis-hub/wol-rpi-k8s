@@ -1,0 +1,116 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: steam-host
+  labels:
+    app: steam-host
+spec:
+  # Desligado por padrao; o painel escala 0<->1 (ArgoCD ignora /spec/replicas)
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: steam-host
+  template:
+    metadata:
+      labels:
+        app: steam-host
+    spec:
+      serviceAccountName: steam-host-sa
+      automountServiceAccountToken: false
+      runtimeClassName: nvidia
+      # hostNetwork: descoberta do Steam Remote Play e do Sunshine na LAN.
+      # Consequencia: portas fixas no IP do no (ver docs/steam-host.md).
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: steam-headless
+          image: josh5/steam-headless:2.44.20261019.1
+          securityContext:
+            # Necessario: /dev/uinput, /dev/fuse e os /dev/input/event* criados
+            # na hora pelos controles virtuais (Sunshine/Remote Play), c 13:*.
+            privileged: true
+          env:
+            - name: NAME
+              value: "steam-host"
+            - name: TZ
+              value: "America/Sao_Paulo"
+            - name: USER_LOCALES
+              value: "en_US.UTF-8 UTF-8"
+            - name: DISPLAY
+              value: ":55"
+            - name: SHM_SIZE
+              value: "2G"
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+            - name: UMASK
+              value: "000"
+            - name: USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: steam-host-secrets
+                  key: USER_PASSWORD
+            - name: MODE
+              value: "primary"
+            - name: WEB_UI_MODE
+              value: "vnc"
+            - name: ENABLE_VNC_AUDIO
+              value: "false"
+            - name: PORT_NOVNC_WEB
+              value: "8083"
+            - name: ENABLE_STEAM
+              value: "true"
+            - name: STEAM_ARGS
+              value: "-silent"
+            - name: ENABLE_SUNSHINE
+              value: "true"
+            - name: SUNSHINE_USER
+              value: "admin"
+            - name: SUNSHINE_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: steam-host-secrets
+                  key: SUNSHINE_PASS
+            - name: ENABLE_EVDEV_INPUTS
+              value: "true"
+            # Xorg proprio sem monitor (os monitores fisicos sao do gdm do host)
+            - name: FORCE_X11_DUMMY_CONFIG
+              value: "true"
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: "all"
+          readinessProbe:
+            tcpSocket:
+              port: 8083
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "2000m"
+              memory: "4Gi"
+            limits:
+              cpu: "8000m"
+              memory: "12Gi"
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - name: home
+              mountPath: /home/default
+            - name: input-devices
+              mountPath: /dev/input
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: steam-host-home
+        - name: input-devices
+          hostPath:
+            path: /dev/input
+            type: Directory
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi

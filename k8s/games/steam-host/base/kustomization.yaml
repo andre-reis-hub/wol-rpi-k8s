@@ -1,0 +1,7 @@
+# Base do "host de jogos Steam" (josh5/steam-headless: Steam + Sunshine + noVNC).
+# Cada instancia e um overlay em ../overlays/<instancia>/ com namespace, PV/PVC e Secret proprios.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - serviceaccount.yaml
+  - deployment.yaml

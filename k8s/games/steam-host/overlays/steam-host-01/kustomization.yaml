@@ -1,0 +1,22 @@
+# Instancia steam-host-01: Full Metal Furies (e outros jogos da conta do servidor).
+# Nova instancia = copiar esta pasta, trocar o nome em todos os campos e o path do PV.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: steam-host-01
+resources:
+  - namespace.yaml
+  - pv-pvc.yaml
+  - ../../base
+labels:
+  - pairs:
+      instance: steam-host-01
+    includeSelectors: false
+    includeTemplates: true
+patches:
+  - target:
+      kind: Deployment
+      name: steam-host
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: steam-host-01

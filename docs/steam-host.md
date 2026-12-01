@@ -1,0 +1,130 @@
+# Steam host (Steam headless + streaming no Kubernetes)
+
+Um pod com Steam + Sunshine + desktop web (noVNC) rodando na GTX 1660 Super
+do i9. Primeiro jogo: **Full Metal Furies** (app 416600, nativo Linux, co-op
+ate 4, suporta Remote Play Together).
+
+- O André joga pelo celular (controle Bluetooth) via **Moonlight** -> Sunshine.
+- Amigos entram por **Remote Play Together** (link de convite) pelo app
+  **Steam Link**, sem precisar ter o jogo.
+
+## Arquitetura
+
+```
+celular André --Moonlight (LAN)--> Sunshine ---+
+                                               |  pod steam-host (hostNetwork,
+amigos --Steam Link (internet, relay Valve)--> Steam  privileged, runtimeClass nvidia,
+                                               |  nvidia.com/gpu: 1)
+LAN --http :8083--> noVNC (desktop Xfce) ------+  Xorg proprio :55 (dummy, sem monitor)
+                                                  NVENC p/ encode, GPU p/ render
+PVC steam-host-home -> /var/lib/rancher/steam-host-01 (home do usuario "default")
+```
+
+| Peca | Onde |
+|---|---|
+| Imagem | `josh5/steam-headless:2.44.20261019.1` (tag fixa) |
+| Base kustomize | `k8s/games/steam-host/base/` |
+| Instancia | `k8s/games/steam-host/overlays/steam-host-01/` (namespace, PV/PVC, nome) |
+| ArgoCD | `k8s/argocd-apps/steam-host-01-app.yaml` (ignora `/spec/replicas`) |
+| GPU | `k8s/gpu/runtimeclass.yaml` + `k8s/argocd-apps/nvidia-device-plugin-app.yaml` |
+| Senhas | Secret `steam-host-secrets` criado a mao (nunca no Git) |
+
+### GPU no cluster (Fase 1)
+
+- Driver do host: `nvidia-driver-595` (595.99.02, em hold). Nao trocar sem planejar.
+- `nvidia-container-toolkit` 1.20.1 (repo apt da NVIDIA).
+- `nvidia-ctk runtime configure --runtime=containerd` criou
+  `/etc/containerd/conf.d/99-nvidia.toml` e adicionou o `imports` no
+  `config.toml` (backup em `/etc/containerd/config.toml.bak-pre-nvidia`).
+  Runtime padrao continua `runc`; so pods com `runtimeClassName: nvidia` usam o da NVIDIA.
+- Device plugin 0.20.1 (chart oficial, Application `nvidia-device-plugin`)
+  anuncia `nvidia.com/gpu: 1` no no.
+- Teste: pod com `runtimeClassName: nvidia` + `limits: nvidia.com/gpu: 1`
+  rodando `nvidia-smi -L` listou a GTX 1660 SUPER.
+
+### Por que privileged + hostNetwork
+
+- **privileged**: os controles virtuais (Sunshine e Remote Play) sao criados via
+  `/dev/uinput` e aparecem como novos `/dev/input/event*` (major 13). Kubernetes
+  nao tem `device_cgroup_rules`; sem privileged o Xorg/jogo nao ve os controles.
+  Efeito colateral: o pod enxerga a GPU inteira e todos os devices do host.
+- **hostNetwork**: Steam Remote Play e Sunshine fazem descoberta por broadcast na
+  LAN e usam muitas portas UDP. As portas ficam no IP do no (192.168.15.14):
+
+| Servico | Portas |
+|---|---|
+| noVNC (desktop web) | 8083/tcp |
+| Sunshine | 47984, 47989, 47990 (web admin, https), 48010/tcp; 47998-48000/udp |
+| Steam Remote Play | 27031-27036/udp; 27036-27037/tcp |
+
+- `ENABLE_EVDEV_INPUTS=true` faz o Xorg do container ler `/dev/input` do host:
+  com o pod ligado, teclado/mouse fisicos do i9 tambem chegam no desktop do container.
+
+### Seguranca
+
+- O desktop (noVNC) controla uma conta Steam: **so LAN, nunca no cloudflared**.
+- Conta Steam dedicada ao servidor, sem cartao salvo. Login feito uma vez pelo
+  noVNC; fica salvo no PVC. Nada de credencial Steam no Git nem no Vault.
+- Senhas do usuario do container e do Sunshine no Secret `steam-host-secrets`:
+
+```bash
+kubectl -n steam-host-01 get secret steam-host-secrets -o jsonpath='{.data.SUNSHINE_PASS}' | base64 -d; echo
+kubectl -n steam-host-01 get secret steam-host-secrets -o jsonpath='{.data.USER_PASSWORD}' | base64 -d; echo
+```
+
+## Ligar / desligar
+
+Pelo painel (card "Steam - Full Metal Furies") ou:
+
+```bash
+kubectl -n steam-host-01 scale deploy/steam-host --replicas=1   # ligar
+kubectl -n steam-host-01 scale deploy/steam-host --replicas=0   # desligar
+kubectl -n steam-host-01 logs deploy/steam-host -f
+```
+
+Ligue um servidor de jogo por vez (GPU unica e as portas sao do host).
+
+## Como entrar
+
+- Desktop web (so LAN): `http://192.168.15.14:8083/`
+- Sunshine admin (so LAN): `https://192.168.15.14:47990/` (usuario `admin`, senha no Secret)
+- Moonlight (celular): adicionar host `192.168.15.14`, parear com o PIN no Sunshine admin.
+
+## Como convidar (Remote Play Together)
+
+1. Abra o jogo (pelo Moonlight ou noVNC).
+2. `Shift+Tab` (ou botao Guide do controle) -> overlay da Steam.
+3. Remote Play Together -> **Convidar com link** -> mande o link.
+4. O amigo abre o link no celular; o app **Steam Link** conecta. Nao precisa ter o jogo.
+
+## Troubleshooting
+
+- **Xorg do container nao sobe ("failed to acquire modesetting permission")**:
+  o gdm do host ja roda Xorg na mesma GPU. Pare o display manager:
+  `sudo systemctl stop gdm` (voltar: `sudo systemctl start gdm`).
+- **Pod Pending com `Insufficient nvidia.com/gpu`**: outra instancia/pod ja tem a GPU.
+- **PVC Pending**: a pasta `/var/lib/rancher/steam-host-01` precisa existir
+  (`sudo mkdir -p ... && sudo chown 1000:1000 ...`).
+- **Flatpak quebrado depois de atualizar a imagem**: desligar, apagar
+  `/var/lib/rancher/steam-host-01/.local/share/flatpak`, ligar de novo.
+
+## Varias instancias (decisao pendente)
+
+Hoje: uma instancia (`steam-host-01`). Nova instancia = nova pasta em
+`overlays/` (namespace, PV, path, nome) + Application.
+
+Limites para rodar duas **ao mesmo tempo**:
+
+1. **GPU**: o device plugin anuncia 1 GPU; o segundo pod fica Pending. Opcao:
+   *time-slicing* no device plugin (`config.sharing.timeSlicing.resources[].replicas: N`)
+   anuncia N "GPUs" virtuais na mesma placa (sem isolamento de memoria; a
+   1660 Super tem 6 GB e 1 sessao de encode NVENC por processo e limite de
+   sessoes simultaneas do driver). Alternativa: MPS (so compute, nao ajuda em render).
+   Como o pod e privileged, a "reserva" e so contabil.
+2. **Rede**: com hostNetwork as portas fixas da Steam (27036 etc.) colidem.
+   Solucao: dar a cada pod um IP proprio na LAN (Multus + macvlan) e tirar o
+   hostNetwork. Ate la: uma instancia ligada por vez.
+
+## Registro de testes
+
+(preenchido na Fase 2)
