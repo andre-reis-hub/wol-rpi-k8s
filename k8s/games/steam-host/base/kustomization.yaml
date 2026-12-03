@@ -10,3 +10,7 @@ configMapGenerator:
   - name: steam-host-x11vnc
     files:
       - start-x11vnc.sh
+  # Xorg dummy + VirtualGL + Sunshine nvenc: NVIDIA compartilhada com o GDM do host
+  - name: steam-host-gpu
+    files:
+      - 75-steam-host-gpu.sh

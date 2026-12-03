@@ -31,6 +31,11 @@ spec:
           # A linha 2.44.x (Fedora/systemd/Wayland, UI na :8483) nao tem doc publica e
           # nao sobe no k8s (systemd monta /run por cima do env do init). Ver docs/steam-host.md.
           image: josh5/steam-headless:debian-1.0.3@sha256:b682c3fbd296af7e51a313f0ee6b62fedcb02a67bb37a565e65ef37d0d936b7f
+          # Copia o init da GPU compartilhada para /etc/cont-init.d (ConfigMap e
+          # somente-leitura e o entrypoint edita os scripts) e segue o entrypoint.
+          command: ["/bin/bash", "-c"]
+          args:
+            - install -m 0755 /opt/steam-host/75-steam-host-gpu.sh /etc/cont-init.d/ && exec /entrypoint.sh
           securityContext:
             # Necessario: /dev/uinput, /dev/fuse e os /dev/input/event* criados
             # na hora pelos controles virtuais (Sunshine/Remote Play), c 13:*.
@@ -88,9 +93,17 @@ spec:
                   key: SUNSHINE_PASS
             - name: ENABLE_EVDEV_INPUTS
               value: "true"
-            # Xorg proprio sem monitor (os monitores fisicos sao do gdm do host)
-            - name: FORCE_X11_DUMMY_CONFIG
-              value: "true"
+            # Tela virtual (Xorg dummy, ver 75-steam-host-gpu.sh). A NVIDIA fica com
+            # o GDM do host; o pod usa ela so para render (VirtualGL/EGL) e NVENC.
+            - name: DISPLAY_SIZEW
+              value: "1920"
+            - name: DISPLAY_SIZEH
+              value: "1080"
+            - name: DISPLAY_REFRESH
+              value: "60"
+            # vglrun sem argumentos usa o backend EGL (sem X da NVIDIA)
+            - name: VGL_DISPLAY
+              value: "egl"
             - name: NVIDIA_DRIVER_CAPABILITIES
               value: "all"
           readinessProbe:
@@ -121,6 +134,8 @@ spec:
             - name: x11vnc-script
               mountPath: /usr/bin/start-x11vnc.sh
               subPath: start-x11vnc.sh
+            - name: gpu-init
+              mountPath: /opt/steam-host
       volumes:
         - name: home
           persistentVolumeClaim:
@@ -133,6 +148,9 @@ spec:
           configMap:
             name: steam-host-x11vnc
             defaultMode: 0755
+        - name: gpu-init
+          configMap:
+            name: steam-host-gpu
         - name: dshm
           emptyDir:
             medium: Memory

@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# steam-host: NVIDIA compartilhada com o GDM do host (sem segundo "dono" da GPU).
+#
+# Problema: a imagem sobe Xorg com o driver "nvidia", que exige modesetting da
+# GPU; o GDM do host ja tem esse controle -> "Failed to acquire modesetting
+# permission" e um dos dois fica sem tela.
+#
+# Solucao (copiado para /etc/cont-init.d/ pelo command do container; roda depois
+# do 70-configure_xorg.sh e antes do supervisord):
+#   1. Xorg com driver "dummy" (tela virtual, sem tocar na NVIDIA), mas ainda
+#      lendo evdev (mouse/teclado/controles do Sunshine e do Remote Play).
+#   2. VirtualGL 3.1.5 (backend EGL): o jogo renderiza na NVIDIA sem X da NVIDIA.
+#      Opcao de inicializacao do jogo na Steam:  vglrun %command%
+#   3. Sunshine: captura x11 + encoder nvenc (CUDA, sem modesetting).
+#
+# Este arquivo e "source"-ado pelo entrypoint: tudo roda num subshell para um
+# erro aqui nao derrubar o init do container.
+(
+set -euo pipefail
+log() { echo -e "\e[36m  [steam-host-gpu] $*\e[0m"; }
+
+# ---- 1. Xorg dummy, sem auto-adicionar a NVIDIA ----
+log "Escrevendo /etc/X11/xorg.conf (driver dummy, AutoAddGPU off)"
+cat > /etc/X11/xorg.conf <<'EOF'
+Section "ServerFlags"
+    Option "AutoAddGPU"  "off"
+    Option "AutoBindGPU" "off"
+EndSection
+
+Section "Device"
+    Identifier "dummy-card"
+    Driver     "dummy"
+    VideoRam   256000
+EndSection
+
+Section "Monitor"
+    Identifier  "dummy-monitor"
+    HorizSync   5.0 - 1000.0
+    VertRefresh 5.0 - 200.0
+    Modeline "1920x1080_60" 148.50 1920 2008 2052 2200 1080 1084 1089 1125 +hsync +vsync
+    Modeline "1280x720_60"   74.25 1280 1390 1430 1650  720  725  730  750 +hsync +vsync
+EndSection
+
+Section "Screen"
+    Identifier   "dummy-screen"
+    Device       "dummy-card"
+    Monitor      "dummy-monitor"
+    DefaultDepth 24
+    SubSection "Display"
+        Depth 24
+        Modes "1920x1080_60" "1280x720_60"
+    EndSubSection
+EndSection
+EOF
+
+# ---- 2. VirtualGL (cache no PVC para nao baixar a cada start) ----
+VGL_VER=3.1.5
+VGL_CACHE="${USER_HOME:?}/.cache/steam-host/virtualgl-${VGL_VER}"
+declare -A VGL_SHA=(
+  [virtualgl_${VGL_VER}_amd64.deb]=df3f7788ce41b182a47c0d298e5cd6d2d63579522cb41825970b7726e825485e
+  [virtualgl32_${VGL_VER}_amd64.deb]=7dc63ecb47d7ab9cb486bb21a9a968dee853380da760cc7f36f616d09ec62b9e
+)
+mkdir -p "${VGL_CACHE}"
+for deb in "${!VGL_SHA[@]}"; do
+  f="${VGL_CACHE}/${deb}"
+  if ! echo "${VGL_SHA[$deb]}  ${f}" | sha256sum -c --status 2>/dev/null; then
+    log "Baixando ${deb}"
+    curl -fsSL -o "${f}" "https://github.com/VirtualGL/virtualgl/releases/download/${VGL_VER}/${deb}"
+    echo "${VGL_SHA[$deb]}  ${f}" | sha256sum -c --status || { log "ERRO: sha256 invalido em ${deb}"; rm -f "${f}"; exit 1; }
+  fi
+done
+if ! dpkg -s virtualgl 2>/dev/null | grep -q "^Version: ${VGL_VER}"; then
+  log "Instalando VirtualGL ${VGL_VER}"
+  dpkg -i "${VGL_CACHE}/virtualgl_${VGL_VER}_amd64.deb" "${VGL_CACHE}/virtualgl32_${VGL_VER}_amd64.deb" >/dev/null 2>&1 \
+    || { apt-get update -qq && apt-get install -y -qq -f >/dev/null; }
+fi
+chown -R "${PUID:-1000}:${PGID:-1000}" "${USER_HOME:?}/.cache/steam-host"
+command -v vglrun >/dev/null && log "vglrun pronto ($(command -v vglrun))"
+
+# ---- 3. Sunshine: x11 + nvenc ----
+SC="${USER_HOME:?}/.config/sunshine/sunshine.conf"
+mkdir -p "$(dirname "${SC}")"
+[ -f "${SC}" ] || cp -f /templates/sunshine/sunshine.conf "${SC}"
+for kv in "capture = x11" "encoder = nvenc"; do
+  k="${kv%% =*}"
+  if grep -qE "^\s*${k}\s*=" "${SC}"; then
+    sed -i -E "s|^\s*${k}\s*=.*|${kv}|" "${SC}"
+  else
+    echo "${kv}" >> "${SC}"
+  fi
+done
+chown "${PUID:-1000}:${PGID:-1000}" "${SC}"
+log "Sunshine: $(grep -E '^(capture|encoder)' "${SC}" | tr '\n' ' ')"
+) || echo -e "\e[31m  [steam-host-gpu] ERRO na configuracao de GPU compartilhada (ver acima)\e[0m"
