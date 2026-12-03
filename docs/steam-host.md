@@ -11,16 +11,44 @@ ate 4, suporta Remote Play Together).
 ## Arquitetura
 
 ```
-celular André --Moonlight (LAN)--> Sunshine ---+
-                                               |  pod steam-host (hostNetwork,
-amigos --Steam Link (internet, relay Valve)--> Steam  privileged, runtimeClass nvidia,
-                                               |  nvidia.com/gpu: 1)
-LAN --http :8083--> noVNC (desktop Xfce) ------+  Xorg proprio :55 (dummy, sem monitor)
-                                                  NVENC p/ encode, GPU p/ render
+celular André --Moonlight (LAN)--> Sunshine (x11 capture + NVENC) --+
+                                                                    |  pod steam-host
+amigos --Steam Link (internet, relay Valve)--> Steam (Remote Play) -+  (hostNetwork, privileged,
+                                                                    |   runtimeClass nvidia,
+LAN --http :8083--> noVNC (senha VNC) --> x11vnc (127.0.0.1) -------+   nvidia.com/gpu: 1)
+                                                                       Xorg :55 driver DUMMY
+jogo --vglrun--> VirtualGL (EGL) --> render na GTX 1660 (sem X da NVIDIA)
+
+host i9: GDM + monitor fisico --> Xorg do host na GTX 1660 (dono do modesetting)
+
 PVC steam-host-home -> /var/lib/rancher/steam-host-01/
-                         home/  -> /home/default (Steam, Sunshine, login)
+                         home/  -> /home/default (Steam, Sunshine, login, cache VirtualGL)
                          games/ -> /mnt/games    (biblioteca de jogos)
 ```
+
+### Decisao de GPU (2026-12-03): NVIDIA compartilhada, GDM continua dono da tela
+
+- **Problema:** a imagem sobe um Xorg com o driver `nvidia` na mesma GPU do GDM.
+  O driver so deixa um X ter o modesetting: o segundo falha com
+  `NVIDIA(GPU-0): Failed to acquire modesetting permission`. Na pratica era
+  pod **ou** monitor do i9 (foi preciso parar o gdm).
+- **Plano original descartado:** usar a Intel UHD (00:02.0) no pod. Essa CPU
+  (engineering sample "Genuine Intel CPU 0000", placa HM570) **nao expoe GPU
+  integrada**: nao existe 00:02.0 no `lspci`, nem i915/xe, nem `/dev/dri` Intel.
+- **Solucao (opcao 2):** `k8s/games/steam-host/base/75-steam-host-gpu.sh`
+  (ConfigMap, copiado para `/etc/cont-init.d/` pelo `command` do container):
+  1. Xorg do container com driver **`dummy`** e `AutoAddGPU/AutoBindGPU off`:
+     tela virtual 1920x1080 que nao toca na NVIDIA, mas ainda le evdev (mouse,
+     teclado e controles do Sunshine/Remote Play).
+  2. **VirtualGL 3.1.5** (deb do GitHub, sha256 fixo, cache no PVC) com backend
+     **EGL** (`VGL_DISPLAY=egl`): `vglrun` faz o jogo renderizar na GTX 1660 sem
+     X da NVIDIA. Sem `vglrun` o jogo cai em `llvmpipe` (CPU).
+  3. Sunshine com `capture = x11` e `encoder = nvenc` (NVENC via CUDA, sem modesetting).
+- **Em cada jogo da Steam:** Propriedades -> Opcoes de inicializacao: `vglrun %command%`.
+- Mantidos por continuarem em uso: driver 595 do host, `nvidia-container-toolkit`,
+  drop-in do containerd, RuntimeClass `nvidia`, device plugin, regra udev anti-D3cold.
+- Nao usar `MODE=fb` (Xvfb): o script da imagem testa `[ ... ] | [ ... ]` (pipe
+  em vez de `||`) e so `MODE=framebuffer` funcionaria; e o Xvfb nao le evdev.
 
 | Peca | Onde |
 |---|---|
@@ -80,11 +108,12 @@ O Docker Hub tem duas linhas de tag do `josh5/steam-headless`:
 ### Seguranca
 
 - **x11vnc endurecido**: o `start-x11vnc.sh` original da imagem abre o VNC em
-  `[::]:5900` sem senha (com hostNetwork = qualquer aparelho da LAN). A base
+  `*:PORT_VNC` (porta dinamica a partir de 32035) sem senha (com hostNetwork = qualquer aparelho da LAN). A base
   monta por cima `k8s/games/steam-host/base/start-x11vnc.sh` (ConfigMap):
   so `127.0.0.1` + senha `VNC_PASS` (limite do protocolo VNC: 8 caracteres).
   O noVNC (8083) continua na LAN, mas pede essa senha. Verificar depois de
-  trocar a imagem: `ss -lnt | grep 5900` no host deve mostrar `127.0.0.1:...`.
+  trocar a imagem: `pgrep -a x11vnc` deve mostrar `-listen 127.0.0.1 ... -rfbauth`.
+  (A `[::]:5900` do host e o gnome-remote-desktop do Ubuntu, nao o container.)
 - `WEBUI_USER`/`WEBUI_PASS` **nao** protegem o noVNC nesta imagem; so sobrescrevem
   as credenciais do Sunshine. Nao usar.
 - Moonlight nao acha o host sozinho (o Avahi do container conflita com o do host
@@ -136,8 +165,15 @@ Ligue um servidor de jogo por vez (GPU unica e as portas sao do host).
   (`power/control=on`, `d3cold_allowed=0`).
 
 - **Xorg do container nao sobe ("failed to acquire modesetting permission")**:
-  o gdm do host ja roda Xorg na mesma GPU. Pare o display manager:
-  `sudo systemctl stop gdm` (voltar: `sudo systemctl start gdm`).
+  o Xorg do pod tentou usar o driver `nvidia`. Conferir no pod:
+  `grep -E "LoadModule|NVIDIA" /var/log/Xorg.55.log` deve mostrar so `dummy`.
+  Se nao, o `75-steam-host-gpu.sh` nao rodou (ver log do pod: `[steam-host-gpu]`).
+  **Nao** parar o gdm: ele e o dono da GPU.
+- **Jogo lento / renderizando na CPU**: faltou `vglrun %command%` nas opcoes de
+  inicializacao. Testar no pod:
+  `su default -c 'DISPLAY=:55 vglrun glxinfo -B | grep renderer'` -> GTX 1660.
+- **Sunshine em encoder de software**: `grep -E "Screencasting|Found .* encoder"
+  /home/default/.config/sunshine/sunshine.log` deve mostrar `X11` e `h264_nvenc`.
 - **Pod Pending com `Insufficient nvidia.com/gpu`**: outra instancia/pod ja tem a GPU.
 - **PVC Pending**: a pasta `/var/lib/rancher/steam-host-01` precisa existir
   (`sudo mkdir -p ... && sudo chown 1000:1000 ...`).

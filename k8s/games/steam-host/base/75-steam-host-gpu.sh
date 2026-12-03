@@ -27,6 +27,22 @@ Section "ServerFlags"
     Option "AutoBindGPU" "off"
 EndSection
 
+# Entrada: o pod monta /dev/input do host. Ignora tudo (teclado/mouse fisicos
+# do i9 sao do GDM) e aceita so os dispositivos virtuais do Sunshine
+# ("... passthrough", "Sunshine ... pad") e da Steam (Remote Play / Steam Input).
+# Em InputClass, a secao que vem depois sobrescreve a anterior.
+Section "InputClass"
+    Identifier      "steam-host: ignora dispositivos fisicos do host"
+    MatchDevicePath "/dev/input/event*"
+    Option          "Ignore" "on"
+EndSection
+
+Section "InputClass"
+    Identifier   "steam-host: aceita dispositivos virtuais"
+    MatchProduct "passthrough|Sunshine|Steam|Microsoft X-Box|virtual"
+    Option       "Ignore" "off"
+EndSection
+
 Section "Device"
     Identifier "dummy-card"
     Driver     "dummy"
@@ -81,6 +97,9 @@ command -v vglrun >/dev/null && log "vglrun pronto ($(command -v vglrun))"
 SC="${USER_HOME:?}/.config/sunshine/sunshine.conf"
 mkdir -p "$(dirname "${SC}")"
 [ -f "${SC}" ] || cp -f /templates/sunshine/sunshine.conf "${SC}"
+# Desfaz append antigo grudado num comentario (arquivo sem \n no fim)
+sed -i -E 's/^(#.*[^ ])(capture|encoder) = (x11|nvenc)$/\1/' "${SC}"
+[ -z "$(tail -c1 "${SC}")" ] || echo >> "${SC}"
 for kv in "capture = x11" "encoder = nvenc"; do
   k="${kv%% =*}"
   if grep -qE "^\s*${k}\s*=" "${SC}"; then
