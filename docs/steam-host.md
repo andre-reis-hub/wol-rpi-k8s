@@ -236,4 +236,18 @@ Limites para rodar duas **ao mesmo tempo**:
 
 ## Registro de testes
 
-(preenchido na Fase 2)
+### 2026-12-03 (Fase 2, celular S25 FE no Wi-Fi de casa)
+
+| Item | Resultado |
+|---|---|
+| gdm + monitor fisico do i9 junto com o pod | ok |
+| Pareamento Moonlight (IP manual) | ok, depois do fix de CSRF. No mesmo celular, abrir o PIN em **tela dividida**: se o Moonlight vai pro fundo, o Android corta a conexao e o pareamento nao conclui |
+| FMF abre pelo Moonlight renderizando na GTX 1660 | ok com `steam-vgl %command%` (`vglrun %command%` fechava em 1s) |
+| Overlay da Steam / dialogo do Remote Play Together | ok depois do fix do `LD_PRELOAD` |
+| Convite RPT para amigo | pendente: nenhum amigo online. A opcao de link para qualquer pessoa nao apareceu no dialogo |
+| Steam Link com a **propria** conta na LAN | nao e RPT: vira Remote Play normal, abre o Big Picture (tela preta aqui) e disputa a tela com o Moonlight. Sair com `steam steam://close/bigpicture` |
+
+Pendente: testar RPT com outra conta (de preferencia no 4G), fluidez dos dois
+lados e o link de convidado. Conta Steam atual e a pessoal do André; ele vai
+recuperar outra conta para o servidor.
+
