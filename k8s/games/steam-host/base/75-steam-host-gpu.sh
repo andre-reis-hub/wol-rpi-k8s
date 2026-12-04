@@ -96,16 +96,31 @@ command -v vglrun >/dev/null && log "vglrun pronto ($(command -v vglrun))"
 # steam-vgl: launch option dos jogos Linux nativos ->  steam-vgl %command%
 # "vglrun %command%" NAO funciona: o %command% entra no container do Steam
 # Linux Runtime (pressure-vessel) e o libvglfaker precisa de libXv.so.1, que
-# nao existe la -> o jogo fecha em 1s. Aqui pulamos o runtime: pegamos so o
-# executavel do jogo (depois do ultimo "--") e rodamos com vglrun no proprio
-# container (Debian), como o FMF ja roda nativo.
+# nao existe la -> o jogo fecha em 1s.
+# O %command% e: steam-launch-wrapper -- reaper SteamLaunch AppId=N -- <runtime>
+# ... -- <jogo>. Mantemos wrapper+reaper (sem eles a Steam nao sobe o overlay,
+# e sem overlay nao ha convite do Remote Play Together), pulamos so o runtime
+# e rodamos o executavel (depois do ultimo "--") com vglrun no Debian do container.
 cat > /usr/local/bin/steam-vgl <<'EOS'
 #!/bin/bash
-args=("$@"); idx=-1
-for i in "${!args[@]}"; do [ "${args[$i]}" = "--" ] && idx=$i; done
-if [ "${idx}" -ge 0 ]; then game=("${args[@]:$((idx+1))}"); else game=("$@"); fi
+args=("$@"); seps=()
+for i in "${!args[@]}"; do [ "${args[$i]}" = "--" ] && seps+=("$i"); done
+[ "${#seps[@]}" -gt 0 ] || exec vglrun "$@"
+last=${seps[-1]}
+game=("${args[@]:$((last+1))}")
+prefix=()
+if [[ " ${args[*]} " == *" SteamLaunch "* ]] && [ "${#seps[@]}" -ge 2 ]; then
+  prefix=("${args[@]:0:$((seps[1]+1))}")   # wrapper -- reaper SteamLaunch AppId=N --
+fi
 cd "$(dirname "${game[0]}")" || exit 1
-exec vglrun "${game[@]}"
+# vglrun poe libdlfaker/libvglfaker NA FRENTE do gameoverlayrenderer.so; ai o
+# glXSwapBuffers do jogo vai direto pro VirtualGL e o overlay da Steam nunca
+# engancha (gameoverlayui nao sobe). Reordena: overlay primeiro, VGL depois.
+exec "${prefix[@]}" vglrun /bin/bash -c '
+  ov=$(tr : "\n" <<<"$LD_PRELOAD" | grep gameoverlayrenderer | paste -sd:)
+  rest=$(tr : "\n" <<<"$LD_PRELOAD" | grep -v gameoverlayrenderer | paste -sd:)
+  export LD_PRELOAD="${ov}${ov:+:}${rest}"
+  exec "$@"' steam-vgl "${game[@]}"
 EOS
 chmod 0755 /usr/local/bin/steam-vgl
 log "steam-vgl instalado (launch option: steam-vgl %command%)"

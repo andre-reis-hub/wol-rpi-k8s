@@ -51,6 +51,10 @@ PVC steam-host-home -> /var/lib/rancher/steam-host-01/
   O `steam-vgl` (instalado pelo mesmo script em `/usr/local/bin`) pega so o
   executavel depois do ultimo `--` e roda com `vglrun` direto no Debian do
   container. Validado: FMF com `OpenGL Renderer: NVIDIA GeForce GTX 1660 SUPER`.
+  O wrapper mantem `steam-launch-wrapper`/`reaper` e poe o `gameoverlayrenderer.so`
+  ANTES do `libvglfaker.so` no `LD_PRELOAD`; sem isso o overlay da Steam nao sobe
+  (`gameoverlayui` ausente; webhelper loga "Unexpected navigator type when opening
+  Remote Play Together UI") e o convite do Remote Play Together nao abre.
 - Mantidos por continuarem em uso: driver 595 do host, `nvidia-container-toolkit`,
   drop-in do containerd, RuntimeClass `nvidia`, device plugin, regra udev anti-D3cold.
 - Nao usar `MODE=fb` (Xvfb): o script da imagem testa `[ ... ] | [ ... ]` (pipe
