@@ -10,7 +10,7 @@
 #   1. Xorg com driver "dummy" (tela virtual, sem tocar na NVIDIA), mas ainda
 #      lendo evdev (mouse/teclado/controles do Sunshine e do Remote Play).
 #   2. VirtualGL 3.1.5 (backend EGL): o jogo renderiza na NVIDIA sem X da NVIDIA.
-#      Opcao de inicializacao do jogo na Steam:  vglrun %command%
+#      Opcao de inicializacao do jogo na Steam:  steam-vgl %command%
 #   3. Sunshine: captura x11 + encoder nvenc (CUDA, sem modesetting).
 #
 # Este arquivo e "source"-ado pelo entrypoint: tudo roda num subshell para um
@@ -92,6 +92,23 @@ if ! dpkg -s virtualgl 2>/dev/null | grep -q "^Version: ${VGL_VER}"; then
 fi
 chown -R "${PUID:-1000}:${PGID:-1000}" "${USER_HOME:?}/.cache/steam-host"
 command -v vglrun >/dev/null && log "vglrun pronto ($(command -v vglrun))"
+
+# steam-vgl: launch option dos jogos Linux nativos ->  steam-vgl %command%
+# "vglrun %command%" NAO funciona: o %command% entra no container do Steam
+# Linux Runtime (pressure-vessel) e o libvglfaker precisa de libXv.so.1, que
+# nao existe la -> o jogo fecha em 1s. Aqui pulamos o runtime: pegamos so o
+# executavel do jogo (depois do ultimo "--") e rodamos com vglrun no proprio
+# container (Debian), como o FMF ja roda nativo.
+cat > /usr/local/bin/steam-vgl <<'EOS'
+#!/bin/bash
+args=("$@"); idx=-1
+for i in "${!args[@]}"; do [ "${args[$i]}" = "--" ] && idx=$i; done
+if [ "${idx}" -ge 0 ]; then game=("${args[@]:$((idx+1))}"); else game=("$@"); fi
+cd "$(dirname "${game[0]}")" || exit 1
+exec vglrun "${game[@]}"
+EOS
+chmod 0755 /usr/local/bin/steam-vgl
+log "steam-vgl instalado (launch option: steam-vgl %command%)"
 
 # ---- 3. Sunshine: x11 + nvenc ----
 SC="${USER_HOME:?}/.config/sunshine/sunshine.conf"

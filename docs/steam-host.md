@@ -44,7 +44,13 @@ PVC steam-host-home -> /var/lib/rancher/steam-host-01/
      **EGL** (`VGL_DISPLAY=egl`): `vglrun` faz o jogo renderizar na GTX 1660 sem
      X da NVIDIA. Sem `vglrun` o jogo cai em `llvmpipe` (CPU).
   3. Sunshine com `capture = x11` e `encoder = nvenc` (NVENC via CUDA, sem modesetting).
-- **Em cada jogo da Steam:** Propriedades -> Opcoes de inicializacao: `vglrun %command%`.
+- **Em cada jogo Linux nativo da Steam:** Propriedades -> Opcoes de inicializacao:
+  `steam-vgl %command%`. **Nao** usar `vglrun %command%`: o `%command%` roda o
+  jogo dentro do Steam Linux Runtime (pressure-vessel), onde o `libvglfaker`
+  nao acha `libXv.so.1` e o jogo fecha em ~1s (visto em 2026-12-03 com o FMF).
+  O `steam-vgl` (instalado pelo mesmo script em `/usr/local/bin`) pega so o
+  executavel depois do ultimo `--` e roda com `vglrun` direto no Debian do
+  container. Validado: FMF com `OpenGL Renderer: NVIDIA GeForce GTX 1660 SUPER`.
 - Mantidos por continuarem em uso: driver 595 do host, `nvidia-container-toolkit`,
   drop-in do containerd, RuntimeClass `nvidia`, device plugin, regra udev anti-D3cold.
 - Nao usar `MODE=fb` (Xvfb): o script da imagem testa `[ ... ] | [ ... ]` (pipe
@@ -196,7 +202,7 @@ e um desktop com a conta Steam logada.
   `grep -E "LoadModule|NVIDIA" /var/log/Xorg.55.log` deve mostrar so `dummy`.
   Se nao, o `75-steam-host-gpu.sh` nao rodou (ver log do pod: `[steam-host-gpu]`).
   **Nao** parar o gdm: ele e o dono da GPU.
-- **Jogo lento / renderizando na CPU**: faltou `vglrun %command%` nas opcoes de
+- **Jogo lento / renderizando na CPU**: faltou `steam-vgl %command%` nas opcoes de
   inicializacao. Testar no pod:
   `su default -c 'DISPLAY=:55 vglrun glxinfo -B | grep renderer'` -> GTX 1660.
 - **Sunshine em encoder de software**: `grep -E "Screencasting|Found .* encoder"
