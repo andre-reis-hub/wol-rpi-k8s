@@ -100,7 +100,10 @@ mkdir -p "$(dirname "${SC}")"
 # Desfaz append antigo grudado num comentario (arquivo sem \n no fim)
 sed -i -E 's/^(#.*[^ ])(capture|encoder) = (x11|nvenc)$/\1/' "${SC}"
 [ -z "$(tail -c1 "${SC}")" ] || echo >> "${SC}"
-for kv in "capture = x11" "encoder = nvenc"; do
+# csrf_allowed_origins: o Sunshine 2026.x so aceita localhost por padrao; sem
+# isto a web UI pelo IP da LAN da "CSRF Protection Error" (ex.: ao parear PIN).
+# Host fixo: hostNetwork no i9 (192.168.15.14). So LAN; nunca no cloudflared.
+for kv in "capture = x11" "encoder = nvenc" "csrf_allowed_origins = https://${STEAM_HOST_LAN_IP:-192.168.15.14}:47990"; do
   k="${kv%% =*}"
   if grep -qE "^\s*${k}\s*=" "${SC}"; then
     sed -i -E "s|^\s*${k}\s*=.*|${kv}|" "${SC}"
@@ -109,5 +112,5 @@ for kv in "capture = x11" "encoder = nvenc"; do
   fi
 done
 chown "${PUID:-1000}:${PGID:-1000}" "${SC}"
-log "Sunshine: $(grep -E '^(capture|encoder)' "${SC}" | tr '\n' ' ')"
+log "Sunshine: $(grep -E '^(capture|encoder|csrf_allowed_origins)' "${SC}" | tr '\n' ' ')"
 ) || echo -e "\e[31m  [steam-host-gpu] ERRO na configuracao de GPU compartilhada (ver acima)\e[0m"

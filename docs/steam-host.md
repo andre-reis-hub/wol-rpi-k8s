@@ -179,6 +179,11 @@ e um desktop com a conta Steam logada.
 
 ## Troubleshooting
 
+- **"CSRF Protection Error" na web UI do Sunshine** (ex.: ao digitar o PIN): o
+  Sunshine 2026.x so aceita origem localhost por padrao. O `75-steam-host-gpu.sh`
+  grava `csrf_allowed_origins = https://192.168.15.14:47990` no sunshine.conf.
+  Se o IP do i9 mudar, ajuste (env `STEAM_HOST_LAN_IP`).
+
 - **GPU sumiu (`nvidia-smi`: "Unable to determine the device handle ... Unknown Error",
   pod com "failed to get device handle from UUID")**: a GTX 1660 caiu do barramento
   (Xid 79, `journalctl -k | grep Xid`). Problema de hardware recorrente, anterior a
