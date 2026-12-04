@@ -142,6 +142,28 @@ kubectl -n steam-host-01 logs deploy/steam-host -f
 
 Ligue um servidor de jogo por vez (GPU unica e as portas sao do host).
 
+### Painel do RPi (Fase 3)
+
+- `site/app.py`: entrada `steam-host-01` em `GAMES` com `tipo: 'stream'`.
+  - **Ligar**: qualquer usuario logado (o gdm/monitor fisico do i9 nao e afetado).
+  - **Desligar**: so admin (igual aos outros jogos).
+  - **Desligar o PC** (`/shutdown`, admin): escala o steam-host para 0 antes do
+    `shutdown`, para nao voltar com a sessao Steam aberta no proximo boot.
+  - Card mostra "Como entrar" (Moonlight pelo IP local + convite do Remote Play
+    Together) em vez de IP publico:porta; o link do noVNC aparece so para admin.
+  - Fica fora de backup/restore/reset por jogo (`GAMES_COM_SAVE`): o save do FMF
+    vai no Steam Cloud e a config tera backup proprio (Fase 5).
+- `k8s/rbac/rbac.yaml`: Role `game-scaler` + RoleBinding `panel-game-scaler` no
+  ns `steam-host-01` (get/patch deployments e scale, get/list pods; sem delete).
+  Aplicado com `kubectl apply -f k8s/rbac/rbac.yaml` no i9.
+
+### Roteador
+
+Nada a liberar. Moonlight e usado so na rede de casa; o Remote Play Together
+conecta os amigos pelo relay da Valve (Steam Datagram Relay) quando nao ha
+conexao direta. **Nao** abrir as portas do Sunshine (47984-48010) na internet:
+e um desktop com a conta Steam logada.
+
 ## Como entrar
 
 - Desktop web (so LAN): `http://192.168.15.14:8083/`

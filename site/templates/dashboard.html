@@ -137,7 +137,7 @@ function copyAddr(game) {
         </button>
 
         {# Por jogo: backup, listar/restaurar, reset #}
-        {% for game_id, g in games.items() %}
+        {% for game_id, g in games_com_save.items() %}
         <details style="margin-bottom:0.4rem;">
             <summary style="cursor:pointer;">{{ g.emoji }} {{ g.nome }}</summary>
             <div style="margin:0.5rem 0 0.5rem 1rem; display:flex; gap:0.4rem; flex-wrap:wrap;">

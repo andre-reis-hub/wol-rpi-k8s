@@ -124,7 +124,27 @@ GAMES = {
         'chat_filtro': None,
         'chat_regex': None,
     },
+    # Steam headless + Sunshine (docs/steam-host.md). Nao e servidor dedicado:
+    # e um PC de jogo em streaming. Conexao so na rede local (Moonlight) ou via
+    # convite do Remote Play Together (relay da Valve) -> nada de porta publica.
+    'steam-host-01': {
+        'nome': 'Steam - Full Metal Furies',
+        'emoji': '🎮',
+        'namespace': 'steam-host-01',
+        'deployment': 'steam-host',
+        'tipo': 'stream',           # card mostra "como entrar" em vez de IP:porta
+        'ip_local': '192.168.15.14',
+        'porta_novnc': 8083,
+        'fonte_players': None,
+        'chat_filtro': None,
+        'chat_regex': None,
+    },
 }
+
+# Jogos com save de mundo no fluxo de backup/restore/reset por jogo.
+# O steam-host fica de fora: o save do jogo vai no Steam Cloud e a config
+# tem backup proprio (Fase 5 do docs/steam-host.md).
+GAMES_COM_SAVE = {k: v for k, v in GAMES.items() if v.get('tipo') != 'stream'}
 
 # Padroes que NAO sao chat de jogador (filtrar para nao poluir)
 ABIOTIC_NAO_CHAT = ('has entered the facility', 'has exited the facility')
@@ -472,6 +492,7 @@ def dashboard():
     return render_template(
         'dashboard.html',
         games=GAMES,
+        games_com_save=GAMES_COM_SAVE,
         tunnel_url=get_tunnel_url(),
         grafana_base=os.environ.get('GRAFANA_BASE', 'https://grafana.areis-solution.com'),
         argocd_base=os.environ.get('ARGOCD_BASE', 'https://argocd.areis-solution.com'),
@@ -506,7 +527,9 @@ def game_fragment(game):
     metrics = get_palworld_metrics() if (online and ligado and g['fonte_players'] == 'rest') else None
     chat = get_loki_chat(game)  # sempre, mesmo desligado (mostra historico)
     host = get_public_host()
-    if g.get('so_ip'):
+    if g.get('tipo') == 'stream':
+        endereco = g['ip_local']  # Moonlight: so na rede local
+    elif g.get('so_ip'):
         endereco = host  # porta padrao: no jogo basta o IP
     else:
         endereco = f"{host}:{g['porta_conexao']}"
@@ -555,6 +578,11 @@ def wol():
 @login_required
 @admin_required
 def shutdown():
+    # steam-host nao deve voltar ligado no proximo boot (sessao Steam aberta
+    # e GPU ocupada sem ninguem jogando). Melhor esforco: falha nao impede.
+    for game, g in GAMES.items():
+        if g.get('tipo') == 'stream':
+            scale_game(game, 0)
     try:
         result = subprocess.run(
             ['ssh', '-o', 'ConnectTimeout=5', '-o', 'StrictHostKeyChecking=no',
@@ -699,7 +727,7 @@ def _criar_job_ops(nome, script_key, env_extra):
 @login_required
 @admin_required
 def backup_game(game):
-    if game not in GAMES:
+    if game not in GAMES_COM_SAVE:
         return '', 404
     ns = GAMES[game]['namespace']
     nome = f"bkp-{ns}-{int(datetime.utcnow().timestamp())}"
@@ -715,7 +743,7 @@ def backup_game(game):
 @login_required
 @admin_required
 def reset_game(game):
-    if game not in GAMES:
+    if game not in GAMES_COM_SAVE:
         return '', 404
     ns = GAMES[game]['namespace']
     # Desliga o servidor antes (nao pode apagar save com jogo rodando)
@@ -739,7 +767,7 @@ def reset_game(game):
 @login_required
 @admin_required
 def backup_list(game):
-    if game not in GAMES:
+    if game not in GAMES_COM_SAVE:
         return '', 404
     ns = GAMES[game]['namespace']
     # Dispara um job efemero que lista os snapshots em JSON nos logs
@@ -785,6 +813,8 @@ def backup_list(game):
 @admin_required
 def backup_list_result(game, jobname):
     import json as _json
+    if game not in GAMES_COM_SAVE:
+        return '', 404
     ns = GAMES[game]['namespace']
     # Le os logs do pod do job de listagem
     url_pods = f"{K8S_API}/api/v1/namespaces/backup/pods?labelSelector=job-name={jobname}"
@@ -831,7 +861,7 @@ def backup_list_result(game, jobname):
 @login_required
 @admin_required
 def restore_game(game, snapshot):
-    if game not in GAMES:
+    if game not in GAMES_COM_SAVE:
         return '', 404
     ns = GAMES[game]['namespace']
     # Desliga o servidor antes de restaurar

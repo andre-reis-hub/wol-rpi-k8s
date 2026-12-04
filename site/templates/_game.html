@@ -32,6 +32,8 @@
     <span style="display: inline-block; background: var(--pico-primary-background); color: #fff; padding: 0.1rem 0.55rem; border-radius: 0.75rem; margin: 0.1rem; font-size: 0.9rem;">{{ nome }}</span>
     {% endfor %}
 </p>
+{% elif g.tipo == 'stream' %}
+{# streaming: sem contagem de jogadores (ver Fase 4 do docs/steam-host.md) #}
 {% elif not metrics %}
     {% if fonte_ok %}
     <p><small style="color: var(--pico-muted-color);">Nenhum jogador online no momento.</small></p>
@@ -40,6 +42,30 @@
     {% endif %}
 {% endif %}
 
+{% if g.tipo == 'stream' %}
+{# ---- Steam em streaming: nada de IP publico; Moonlight so na rede local ---- #}
+<details style="margin-top: 0.5rem;">
+    <summary style="cursor: pointer; font-size: 0.95rem;">🕹️ Como entrar</summary>
+    <div style="margin-top: 0.4rem; font-size: 0.9rem; line-height: 1.5;">
+        <p style="margin-bottom: 0.4rem;"><strong>Dono (rede de casa):</strong> app <em>Moonlight</em> →
+            ➕ adicionar PC pelo IP:</p>
+        <div style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem;">
+            <code id="addr-{{ game }}" style="font-size: 1.1rem;">{{ endereco }}</code>
+            <button class="outline" style="margin: 0; padding: 0.2rem 0.6rem;"
+                    onclick="copyAddr('{{ game }}')">📋</button>
+            <span id="copied-{{ game }}" style="color: #2dc653; display: none;">✓</span>
+        </div>
+        <p style="margin-bottom: 0.4rem;"><strong>Amigos:</strong> instalam o app <em>Steam Link</em>
+            e entram pelo link de convite do <em>Remote Play Together</em>
+            (o dono gera no jogo: Shift+Tab → Convidar). Não precisa de conta Steam nem do jogo.</p>
+        {% if is_admin %}
+        <p style="margin-bottom: 0;"><small style="color: var(--pico-muted-color);">
+            Desktop web (só rede local): http://{{ g.ip_local }}:{{ g.porta_novnc }}
+        </small></p>
+        {% endif %}
+    </div>
+</details>
+{% else %}
 <p style="margin-bottom: 0.25rem;"><small style="color: var(--pico-muted-color);">Endereço de conexão:</small></p>
 <div style="display: flex; gap: 0.5rem; align-items: center;">
     <code id="addr-{{ game }}" style="font-size: 1.1rem;">{{ endereco }}</code>
@@ -47,6 +73,7 @@
             onclick="copyAddr('{{ game }}')">📋</button>
     <span id="copied-{{ game }}" style="color: #2dc653; display: none;">✓</span>
 </div>
+{% endif %}
 
 {# ---- Chat recente (recolhivel) ---- #}
 {% if chat %}
