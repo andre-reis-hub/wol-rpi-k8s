@@ -247,6 +247,16 @@ Limites para rodar duas **ao mesmo tempo**:
 | Convite RPT para amigo | pendente: nenhum amigo online. A opcao de link para qualquer pessoa nao apareceu no dialogo |
 | Steam Link com a **propria** conta na LAN | nao e RPT: vira Remote Play normal, abre o Big Picture (tela preta aqui) e disputa a tela com o Moonlight. Sair com `steam steam://close/bigpicture` |
 
+### 2026-12-04 (Steam Link pela internet)
+
+| Item | Resultado |
+|---|---|
+| Steam Link (app Android, conta do André) no **4G**, sem VPN nem porta aberta | ok. A Valve faz a ponte; encoder `NVENC HEVC` na GTX 1660, 1920x1080, decoder de hardware no celular |
+| Big Picture | renderiza normal (a tela preta de 2026-12-03 nao se repetiu) |
+
+Decisao: o fluxo principal passa a ser **painel -> Steam Link** (de qualquer lugar).
+Moonlight fica opcional, so em casa. Nao abrir portas no roteador.
+
 Pendente: testar RPT com outra conta (de preferencia no 4G), fluidez dos dois
 lados e o link de convidado. Conta Steam atual e a pessoal do André; ele vai
 recuperar outra conta para o servidor.
