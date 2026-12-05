@@ -170,6 +170,11 @@ Ligue um servidor de jogo por vez (GPU unica e as portas sao do host).
   - Card "Pronto" mostra so: abrir o app **Steam Link** + "Jogar com amigos"
     (convite pelo botao Steam). Moonlight e noVNC ficam em "Avançado", so admin.
   - Desligar o PC cancela um `play_pending`.
+- O jogo abre sozinho quando o pod sobe: o overlay `steam-host-01` troca
+  `STEAM_ARGS` para `-silent steam://rungameid/416600` (a imagem regrava o
+  autostart do Steam a cada boot com essa variavel). Outro jogo = trocar o appid;
+  so o Steam, sem jogo = voltar para `-silent`. Se o jogo for fechado, abre de
+  novo pelo Big Picture no Steam Link.
   - Fica fora de backup/restore/reset por jogo (`GAMES_COM_SAVE`): o save do FMF
     vai no Steam Cloud e a config tera backup proprio (Fase 5).
 - `k8s/rbac/rbac.yaml`: Role `game-scaler` + RoleBinding `panel-game-scaler` no

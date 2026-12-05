@@ -20,3 +20,19 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/env/0/value
         value: steam-host-01
+  # Abre o jogo sozinho quando o Steam loga (botao "Jogar" do painel). A imagem
+  # grava o autostart do Steam com STEAM_ARGS a cada boot (base: "-silent").
+  # Full Metal Furies = appid 416600. Merge por nome: substitui o da base.
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: steam-host
+      spec:
+        template:
+          spec:
+            containers:
+              - name: steam-headless
+                env:
+                  - name: STEAM_ARGS
+                    value: "-silent steam://rungameid/416600"
