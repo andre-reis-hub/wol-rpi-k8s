@@ -72,6 +72,8 @@ CHAT_LIMIT = int(os.environ.get('CHAT_LIMIT', '10'))
 
 WAKING_TIMEOUT = 300
 SHUTDOWN_TIMEOUT = 90
+# Botao "Jogar" (tipo stream): WoL + boot + kubelet + agendamento do pod
+PLAY_TIMEOUT = 900
 STATE_FILE = os.path.join(os.path.dirname(__file__), 'state.json')
 
 GAMES = {
@@ -210,6 +212,36 @@ def scale_game(game, replicas):
         return r.status_code in (200, 201)
     except Exception:
         return False
+
+
+def stream_pronto(game):
+    """True se ha pod Ready do deployment (readiness = desktop/Xorg de pe;
+    o Steam termina de abrir uns segundos depois)."""
+    g = GAMES[game]
+    try:
+        url = (f"{K8S_API}/api/v1/namespaces/{g['namespace']}/pods"
+               f"?labelSelector=app%3D{g['deployment']}")
+        r = requests.get(url, headers=_k8s_headers(), verify=_k8s_verify(), timeout=4)
+        if r.status_code != 200:
+            return False
+        for pod in r.json().get('items', []):
+            if pod.get('metadata', {}).get('deletionTimestamp'):
+                continue
+            for c in pod.get('status', {}).get('conditions', []):
+                if c.get('type') == 'Ready' and c.get('status') == 'True':
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def play_pendente(state, game):
+    """Clicaram Jogar com o PC desligado: escalar o pod assim que o PC subir."""
+    p = state.get('play_pending') or {}
+    if p.get('game') != game or not p.get('since'):
+        return False
+    elapsed = (datetime.utcnow() - datetime.fromisoformat(p['since'])).total_seconds()
+    return elapsed < PLAY_TIMEOUT
 
 
 def get_palworld_metrics():
@@ -522,7 +554,21 @@ def game_fragment(game):
     g = GAMES[game]
     online = pc_online()
     replicas = get_game_replicas(game) if online else None
+    pendente, pronto = False, False
+    if g.get('tipo') == 'stream':
+        state = load_state()
+        pendente = play_pendente(state, game)
+        if pendente and online and replicas is not None:
+            # PC subiu depois do "Jogar": liga o pod (k8s pode demorar a
+            # responder logo apos o boot; tenta de novo no proximo refresh)
+            if replicas or scale_game(game, 1):
+                replicas = replicas or 1
+                state.pop('play_pending', None)
+                save_state(state)
+                pendente = False
     ligado = bool(replicas) if replicas is not None else False
+    if g.get('tipo') == 'stream' and ligado:
+        pronto = stream_pronto(game)
     players, fonte_ok = get_players(game, ligado) if online else ([], True)
     metrics = get_palworld_metrics() if (online and ligado and g['fonte_players'] == 'rest') else None
     chat = get_loki_chat(game)  # sempre, mesmo desligado (mostra historico)
@@ -539,6 +585,7 @@ def game_fragment(game):
         game=game, g=g, online=online, ligado=ligado,
         players=players, fonte_ok=fonte_ok, metrics=metrics,
         endereco=endereco, is_admin=is_admin, chat=chat,
+        pendente=pendente, pronto=pronto,
     )
 
 
@@ -548,6 +595,28 @@ def game_start(game):
     if game not in GAMES:
         return '', 404
     scale_game(game, 1)
+    return game_fragment(game)
+
+
+@app.route('/game/<game>/play', methods=['POST'])
+@login_required
+def game_play(game):
+    """Um clique (tipo stream): liga o PC se preciso e sobe o pod."""
+    if game not in GAMES or GAMES[game].get('tipo') != 'stream':
+        return '', 404
+    state = load_state()
+    if is_shutting_down(state):
+        return game_fragment(game)  # PC desligando: WoL agora se perderia
+    if pc_online():
+        scale_game(game, 1)
+        state.pop('play_pending', None)
+    else:
+        wakeonlan.send_magic_packet(PC_MAC)
+        agora = datetime.utcnow().isoformat()
+        state['waking'] = True
+        state['waking_since'] = agora
+        state['play_pending'] = {'game': game, 'since': agora}
+    save_state(state)
     return game_fragment(game)
 
 
@@ -595,6 +664,7 @@ def shutdown():
             state['shutting_down_since'] = datetime.utcnow().isoformat()
             state['waking'] = False
             state['waking_since'] = None
+            state.pop('play_pending', None)
             save_state(state)
             return render_template('_status.html', online=False, waking=False,
                                    shutting_down=True, state=state,

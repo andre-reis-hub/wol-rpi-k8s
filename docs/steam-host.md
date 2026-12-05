@@ -159,8 +159,17 @@ Ligue um servidor de jogo por vez (GPU unica e as portas sao do host).
   - **Desligar**: so admin (igual aos outros jogos).
   - **Desligar o PC** (`/shutdown`, admin): escala o steam-host para 0 antes do
     `shutdown`, para nao voltar com a sessao Steam aberta no proximo boot.
-  - Card mostra "Como entrar" (Moonlight pelo IP local + convite do Remote Play
-    Together) em vez de IP publico:porta; o link do noVNC aparece so para admin.
+  - **Botao "🎮 Jogar"** (`POST /game/<game>/play`, qualquer logado), um clique:
+    - PC desligado: manda WoL e grava `play_pending` no `state.json`; quando o PC
+      responde ao ping, o proximo refresh do card (a cada 30 s) escala o pod
+      para 1 (tenta de novo enquanto o k8s ainda sobe; expira em 15 min).
+      So acontece com a pagina aberta: nao ha processo em segundo plano.
+    - PC ligado: escala o pod direto.
+  - Estados do card: `Ligando o PC...` → `PC ligado, subindo o servidor...` →
+    `Iniciando o Steam...` (pod sem Ready) → `Pronto pra jogar` (pod Ready).
+  - Card "Pronto" mostra so: abrir o app **Steam Link** + "Jogar com amigos"
+    (convite pelo botao Steam). Moonlight e noVNC ficam em "Avançado", so admin.
+  - Desligar o PC cancela um `play_pending`.
   - Fica fora de backup/restore/reset por jogo (`GAMES_COM_SAVE`): o save do FMF
     vai no Steam Cloud e a config tera backup proprio (Fase 5).
 - `k8s/rbac/rbac.yaml`: Role `game-scaler` + RoleBinding `panel-game-scaler` no
@@ -169,9 +178,9 @@ Ligue um servidor de jogo por vez (GPU unica e as portas sao do host).
 
 ### Roteador
 
-Nada a liberar. Moonlight e usado so na rede de casa; o Remote Play Together
-conecta os amigos pelo relay da Valve (Steam Datagram Relay) quando nao ha
-conexao direta. **Nao** abrir as portas do Sunshine (47984-48010) na internet:
+Nada a liberar. O Steam Link (dono e amigos) passa pelo relay da Valve
+(Steam Datagram Relay) quando nao ha conexao direta: testado no 4G em
+2026-12-04 sem nenhuma porta aberta. Moonlight e so para a rede de casa. **Nao** abrir as portas do Sunshine (47984-48010) na internet:
 e um desktop com a conta Steam logada.
 
 ## Como entrar
@@ -182,10 +191,13 @@ e um desktop com a conta Steam logada.
 
 ## Como convidar (Remote Play Together)
 
-1. Abra o jogo (pelo Moonlight ou noVNC).
-2. `Shift+Tab` (ou botao Guide do controle) -> overlay da Steam.
-3. Remote Play Together -> **Convidar com link** -> mande o link.
-4. O amigo abre o link no celular; o app **Steam Link** conecta. Nao precisa ter o jogo.
+1. Dono: painel → 🎮 Jogar → app **Steam Link** (mesma conta Steam do servidor).
+2. No Steam Link: botao *Steam* (topo, centro) ou botao central do controle →
+   **Convidar para jogar** → escolha o amigo (lista so amigos online).
+3. Amigo: conta Steam gratis + app Steam Link + amizade com o dono na Steam;
+   aceita o convite. Nao precisa ter o jogo.
+4. Convite por link (sem conta Steam): ainda nao apareceu nos testes, ver
+   "Registro de testes".
 
 ## Troubleshooting
 

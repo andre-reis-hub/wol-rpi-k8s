@@ -1,8 +1,46 @@
-{% if not online %}
+{% if not online and g.tipo == 'stream' %}
+{# ---- Streaming: um clique liga o PC e o jogo ---- #}
+{% if pendente %}
+<p><strong>⏳ Ligando o PC...</strong></p>
+<p><small style="color: var(--pico-muted-color);">O Steam sobe sozinho em seguida (uns 3–5 min no total).
+    Pode deixar esta página aberta.</small></p>
+{% else %}
+<p><small style="color: var(--pico-muted-color);">PC desligado — o botão liga tudo.</small></p>
+<form hx-post="/game/{{ game }}/play"
+      hx-target="#game-box-{{ game }}"
+      hx-swap="innerHTML"
+      style="margin-top: 0.75rem;">
+    <button type="submit">🎮 Jogar</button>
+</form>
+{% endif %}
+
+{% elif not online %}
 <p><small style="color: var(--pico-muted-color);">PC offline — ligue o PC primeiro.</small></p>
 
+{% elif pendente %}
+{# PC ja responde, mas o Kubernetes ainda nao aceitou o scale (boot recente) #}
+<p><strong>⏳ PC ligado, subindo o servidor...</strong></p>
+<p><small style="color: var(--pico-muted-color);">Mais 1–3 min. Esta caixa atualiza sozinha.</small></p>
+
+{% elif ligado and g.tipo == 'stream' and not pronto %}
+<p><strong>⏳ Iniciando o Steam...</strong></p>
+<p><small style="color: var(--pico-muted-color);">Leva 1–2 min. Esta caixa atualiza sozinha.</small></p>
+{% if is_admin %}
+<form hx-post="/game/{{ game }}/stop"
+      hx-target="#game-box-{{ game }}"
+      hx-swap="innerHTML"
+      hx-confirm="Desligar {{ g.nome }}?"
+      style="margin-top: 0.75rem;">
+    <button type="submit" class="outline secondary">⏻ Desligar</button>
+</form>
+{% endif %}
+
 {% elif ligado %}
+{% if g.tipo == 'stream' %}
+<p><strong class="status-online">● Pronto pra jogar</strong></p>
+{% else %}
 <p><strong class="status-online">● Servidor Online</strong></p>
+{% endif %}
 
 {% if is_admin and game == 'palworld' %}
 <form hx-post="/game/palworld/announce"
@@ -43,28 +81,38 @@
 {% endif %}
 
 {% if g.tipo == 'stream' %}
-{# ---- Steam em streaming: nada de IP publico; Moonlight so na rede local ---- #}
-<details style="margin-top: 0.5rem;">
-    <summary style="cursor: pointer; font-size: 0.95rem;">🕹️ Como entrar</summary>
+{# ---- Steam em streaming: Steam Link (relay da Valve) funciona de qualquer
+     rede, sem VPN e sem porta no roteador. Moonlight fica so como avancado. ---- #}
+<p style="font-size: 0.95rem; margin-bottom: 0.4rem;">
+    📱 Abra o app <strong>Steam Link</strong> (celular, TV ou PC) e escolha este PC.
+</p>
+<details style="margin-top: 0.25rem;">
+    <summary style="cursor: pointer; font-size: 0.95rem;">👥 Jogar com amigos</summary>
     <div style="margin-top: 0.4rem; font-size: 0.9rem; line-height: 1.5;">
-        <p style="margin-bottom: 0.4rem;"><strong>Dono (rede de casa):</strong> app <em>Moonlight</em> →
-            ➕ adicionar PC pelo IP:</p>
+        <p style="margin-bottom: 0.4rem;"><strong>Quem está jogando convida:</strong> no Steam Link, toque no
+            botão <em>Steam</em> (topo, no centro) → <em>Convidar para jogar</em> → escolha o amigo.</p>
+        <p style="margin-bottom: 0;"><strong>Amigos:</strong> criam uma conta Steam (grátis), instalam o
+            <em>Steam Link</em>, adicionam o dono como amigo na Steam e aceitam o convite.
+            Não precisam comprar o jogo.</p>
+    </div>
+</details>
+{% if is_admin %}
+<details style="margin-top: 0.25rem;">
+    <summary style="cursor: pointer; color: var(--pico-muted-color); font-size: 0.9rem;">⚙️ Avançado (rede de casa)</summary>
+    <div style="margin-top: 0.4rem; font-size: 0.9rem; line-height: 1.5;">
+        <p style="margin-bottom: 0.4rem;">Moonlight (opcional) → ➕ adicionar PC pelo IP:</p>
         <div style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem;">
             <code id="addr-{{ game }}" style="font-size: 1.1rem;">{{ endereco }}</code>
             <button class="outline" style="margin: 0; padding: 0.2rem 0.6rem;"
                     onclick="copyAddr('{{ game }}')">📋</button>
             <span id="copied-{{ game }}" style="color: #2dc653; display: none;">✓</span>
         </div>
-        <p style="margin-bottom: 0.4rem;"><strong>Amigos:</strong> instalam o app <em>Steam Link</em>
-            e entram pelo link de convite do <em>Remote Play Together</em>
-            (o dono gera no jogo: Shift+Tab → Convidar). Não precisa de conta Steam nem do jogo.</p>
-        {% if is_admin %}
         <p style="margin-bottom: 0;"><small style="color: var(--pico-muted-color);">
-            Desktop web (só rede local): http://{{ g.ip_local }}:{{ g.porta_novnc }}
+            Desktop web: http://{{ g.ip_local }}:{{ g.porta_novnc }}
         </small></p>
-        {% endif %}
     </div>
 </details>
+{% endif %}
 {% else %}
 <p style="margin-bottom: 0.25rem;"><small style="color: var(--pico-muted-color);">Endereço de conexão:</small></p>
 <div style="display: flex; gap: 0.5rem; align-items: center;">
@@ -105,6 +153,14 @@
 
 {% else %}
 {# ---- Servidor desligado: botao LIGAR sempre visivel (fora de recolhimento) ---- #}
+{% if g.tipo == 'stream' %}
+<form hx-post="/game/{{ game }}/play"
+      hx-target="#game-box-{{ game }}"
+      hx-swap="innerHTML"
+      style="margin-top: 0.75rem;">
+    <button type="submit">🎮 Jogar</button>
+</form>
+{% else %}
 <p><strong class="status-offline">○ Servidor Desligado</strong></p>
 <form hx-post="/game/{{ game }}/start"
       hx-target="#game-box-{{ game }}"
@@ -112,6 +168,7 @@
       style="margin-top: 0.75rem;">
     <button type="submit">▶ Ligar servidor</button>
 </form>
+{% endif %}
 
 {# Chat historico tambem quando desligado #}
 {% if chat %}
