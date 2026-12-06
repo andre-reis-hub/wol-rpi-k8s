@@ -18,3 +18,7 @@ spec:
     repoURL: https://github.com/andre-reis-hub/wol-rpi-k8s.git
   syncPolicy:
     automated: {}
+    syncOptions:
+      # Sem isto, um sync causado por outra mudanca (ex.: label no template) aplica o replicas: 1 do Git
+      # e LIGA o servidor desligado pelo painel (ignoreDifferences so afeta o diff). Aconteceu em 2026-12-06.
+      - RespectIgnoreDifferences=true
