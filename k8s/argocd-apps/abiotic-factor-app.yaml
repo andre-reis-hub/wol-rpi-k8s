@@ -1,0 +1,24 @@
+# Exportado do cluster em 2026-12-06 (o Application existia so no ArgoCD). Aplicar: kubectl apply -f
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: abiotic-factor
+  namespace: argocd
+spec:
+  destination:
+    namespace: abiotic-factor
+    server: https://kubernetes.default.svc
+  ignoreDifferences:
+  - group: apps
+    jsonPointers:
+    - /spec/replicas
+    kind: Deployment
+  project: default
+  source:
+    path: k8s/games/abiotic-factor
+    repoURL: https://github.com/andre-reis-hub/wol-rpi-k8s.git
+  syncPolicy:
+    automated: {}
+    syncOptions:
+      # ver enshrouded-app.yaml: sem isto um sync liga o servidor desligado pelo painel
+      - RespectIgnoreDifferences=true
