@@ -10,7 +10,9 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 1
+      # 4 tentativas (10+20+40+80 s): no boot o pod pode nascer antes do injector do Vault responder
+      # (failurePolicy: Ignore -> sem vault-agent-init). Ver launchpad/docs/laboratorio-notebook/i9/proposta-backups-limpeza.md 3d.
+      backoffLimit: 4
       template:
         metadata:
           annotations:
@@ -53,6 +55,9 @@ spec:
                 - name: enshrouded
                   mountPath: /data/enshrouded
                   readOnly: true
+                - name: backups
+                  mountPath: /data/backups
+                  readOnly: true
           volumes:
             - name: script
               configMap:
@@ -73,4 +78,8 @@ spec:
             - name: enshrouded
               hostPath:
                 path: /var/lib/rancher/enshrouded/server/savegame
+                type: DirectoryOrCreate
+            - name: backups   # dumps do banco do launchpad (CronJob launchpad/launchpad-db-dump) e afins
+              hostPath:
+                path: /var/lib/rancher/backups
                 type: DirectoryOrCreate

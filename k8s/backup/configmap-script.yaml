@@ -39,13 +39,14 @@ data:
     echo "[backup] Limpando locks orfaos (se houver)..."
     restic -r "$REPO" unlock || true
 
-    # Backup dos saves dos jogos
+    # Backup dos saves dos jogos + /data/backups (dump do banco do launchpad)
     echo "[backup] Rodando restic backup..."
     restic -r "$REPO" backup \
       /data/palworld \
       /data/abiotic-factor \
       /data/valheim \
       /data/enshrouded \
+      /data/backups \
       --tag "auto-$(date +%Y%m%d)" \
       --host wol-rpi-k8s
 
