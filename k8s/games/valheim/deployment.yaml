@@ -14,6 +14,9 @@ spec:
     metadata:
       labels:
         app: valheim-server
+        # vault-inject: o webhook do injector so atende pods com este label e falha FECHADO (failurePolicy: Fail).
+        # Sem o label, as annotations do Vault sao ignoradas. Ver k8s/vault/values.yaml.
+        vault-inject: "true"
       annotations:
         # Senha via Vault (padrao do projeto - ver docs/vault-secrets.md)
         vault.hashicorp.com/agent-inject: "true"

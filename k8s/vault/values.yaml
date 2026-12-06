@@ -19,3 +19,18 @@ server:
         node_id = "vault-0"
       }
       service_registration "kubernetes" {}
+
+# Injector: so pods com o label vault-inject=true passam pelo webhook, e ele falha FECHADO.
+# Por que: com failurePolicy Ignore, um pod criado no boot antes do injector responder nascia SEM o
+# vault-agent-init (wol-backup falhando no boot; Valheim/Abiotic sem a senha do servidor). Com Fail, a criacao do
+# pod e recusada e o controller (Job/ReplicaSet) tenta de novo ate o injector subir. O objectSelector limita isso
+# aos pods que usam o Vault: o resto do cluster nao depende do injector.
+# Usuarios (todos precisam do label no template do pod): CronJob backup/wol-backup, Deployments valheim-server e
+# abiotic-factor-server, Jobs criados pelo painel (site/app.py).
+# Aplicar: helm upgrade vault hashicorp/vault --version 0.32.0 -n vault -f k8s/vault/values.yaml
+injector:
+  webhook:
+    failurePolicy: Fail
+    objectSelector: |
+      matchLabels:
+        vault-inject: "true"

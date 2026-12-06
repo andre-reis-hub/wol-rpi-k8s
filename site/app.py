@@ -747,7 +747,8 @@ def _criar_job_ops(nome, script_key, env_extra):
         "spec": {
             "backoffLimit": 1,
             "template": {
-                "metadata": {"annotations": {
+                # vault-inject: o webhook do injector so atende pods com este label (k8s/vault/values.yaml)
+                "metadata": {"labels": {"vault-inject": "true"}, "annotations": {
                     "vault.hashicorp.com/agent-inject": "true",
                     "vault.hashicorp.com/role": "backup",
                     "vault.hashicorp.com/agent-inject-secret-restic-password": "wol/data/backup",
@@ -857,7 +858,7 @@ def backup_list(game):
         "apiVersion": "batch/v1", "kind": "Job",
         "metadata": {"name": nome, "namespace": "backup"},
         "spec": {"backoffLimit": 0, "ttlSecondsAfterFinished": 120,
-            "template": {"metadata": {"annotations": {
+            "template": {"metadata": {"labels": {"vault-inject": "true"}, "annotations": {
                     "vault.hashicorp.com/agent-inject": "true",
                     "vault.hashicorp.com/role": "backup",
                     "vault.hashicorp.com/agent-inject-secret-restic-password": "wol/data/backup",
