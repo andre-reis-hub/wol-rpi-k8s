@@ -697,7 +697,8 @@ def backup_start():
     r = requests.get(url_cj, headers=_k8s_headers(), verify=_k8s_verify(), timeout=5)
     if r.status_code != 200:
         return '<p><strong class="status-offline">Erro ao ler CronJob.</strong></p>'
-    job_spec = r.json()['spec']['jobTemplate']['spec']
+    job_spec = r.json()['spec']['jobTemplate']['spec']   # herda labels (vault-inject), backoffLimit e volumes do CronJob
+    job_spec['ttlSecondsAfterFinished'] = 86400          # o status mostra so os 3 ultimos; sem TTL os Jobs acumulam
     body = {"apiVersion": "batch/v1", "kind": "Job",
             "metadata": {"name": nome, "namespace": "backup"}, "spec": job_spec}
     url_job = f"{K8S_API}/apis/batch/v1/namespaces/backup/jobs"
@@ -746,6 +747,7 @@ def _criar_job_ops(nome, script_key, env_extra):
         "metadata": {"name": nome, "namespace": "backup"},
         "spec": {
             "backoffLimit": 1,
+            "ttlSecondsAfterFinished": 86400,   # sem TTL os Jobs do painel acumulavam (limpeza de 2026-12-01)
             "template": {
                 # vault-inject: o webhook do injector so atende pods com este label (k8s/vault/values.yaml)
                 "metadata": {"labels": {"vault-inject": "true"}, "annotations": {
