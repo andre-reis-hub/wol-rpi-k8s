@@ -1,0 +1,81 @@
+# Snapshot diário do Vault (Raft) — o Vault open source não tem snapshot automático.
+# Pré-requisito (uma vez, com o token do André): scripts/vault-snapshot-setup.sh cria a policy "vault-snapshot"
+# (só read em sys/storage/raft/snapshot) e o role auth/kubernetes/role/vault-snapshot preso a esta ServiceAccount.
+# Destino: /var/lib/rancher/backups/vault (mantém 14); o wol-backup (restic) leva /var/lib/rancher/backups ao Drive.
+# O snapshot é inútil sem a unseal key (continua cifrado pelo barrier) e ainda é cifrado de novo pelo restic.
+# Aplicar (fora do ArgoCD): kubectl apply -f k8s/backup/vault-snapshot.yaml
+# Rodar já: kubectl -n vault create job --from=cronjob/vault-snapshot vault-snapshot-manual-$(date +%s)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-snapshot
+  namespace: vault
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vault-snapshot
+  namespace: vault
+  labels: { app.kubernetes.io/name: vault-snapshot }
+spec:
+  schedule: "40 2 * * *"            # antes do wol-backup (03:00)
+  startingDeadlineSeconds: 43200    # i9 liga sob demanda: execução perdida há até 12 h roda no boot
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 6               # no boot o Vault fica selado até o vault-unseal.service (~1 min)
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels: { app.kubernetes.io/name: vault-snapshot }
+        spec:
+          serviceAccountName: vault-snapshot
+          restartPolicy: Never
+          initContainers:
+            # hostPath DirectoryOrCreate nasce root:root 0755; a imagem do Vault roda como 100:1000.
+            - name: perms
+              image: hashicorp/vault:1.21.2
+              securityContext: { runAsUser: 0, runAsGroup: 0, runAsNonRoot: false }
+              command: ["/bin/sh", "-c", "chown 100:1000 /out && chmod 0700 /out"]
+              volumeMounts: [{ name: out, mountPath: /out }]
+          containers:
+            - name: snapshot
+              image: hashicorp/vault:1.21.2
+              securityContext:
+                runAsUser: 100
+                runAsGroup: 1000
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                capabilities: { drop: ["ALL"] }
+              env:
+                - { name: VAULT_ADDR, value: "http://vault.vault.svc:8200" }
+                - { name: HOME, value: /tmp }
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  umask 077
+                  JWT=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+                  VAULT_TOKEN=$(vault write -field=token auth/kubernetes/login role=vault-snapshot jwt="$JWT")
+                  export VAULT_TOKEN
+                  f=/out/vault-$(date +%Y%m%d-%H%M%S).snap
+                  vault operator raft snapshot save "$f.tmp"
+                  # falha nunca vira vazio: o snapshot é um tar.gz com SHA256SUMS interno que precisa conferir
+                  d=$(mktemp -d)
+                  tar -xzf "$f.tmp" -C "$d"
+                  (cd "$d" && sha256sum -c SHA256SUMS)
+                  rm -rf "$d"
+                  mv "$f.tmp" "$f"
+                  vault token revoke -self >/dev/null 2>&1 || true
+                  ls -1t /out/vault-*.snap | tail -n +15 | xargs -r rm -f --
+                  echo "ok $f $(stat -c %s "$f") bytes; $(ls -1 /out/vault-*.snap | wc -l) snapshots guardados"
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: out, mountPath: /out }
+          volumes:
+            - name: out
+              hostPath: { path: /var/lib/rancher/backups/vault, type: DirectoryOrCreate }
