@@ -301,3 +301,16 @@ Pendente: testar RPT com outra conta (de preferencia no 4G), fluidez dos dois
 lados e o link de convidado. Conta Steam atual e a pessoal do André; ele vai
 recuperar outra conta para o servidor.
 
+
+### 2026-12-09 (botao Jogar + jogo abrindo sozinho)
+
+| Item | Resultado |
+|---|---|
+| 12:24, Jogar pelo painel | falhou: GPU caiu (Xid 79) 6 s antes; 4526 pods Failed. Ver Troubleshooting |
+| 20:3x, Jogar pelo painel (PC ja ligado) | ok, pod Ready em ~2 min, FMF abre sozinho na NVIDIA |
+| Steam Link conectando com o jogo ja aberto | Big Picture abre **por cima**, preso em "iniciando jogo" (logo girando + ABORT GAME), so a musica do jogo. Contorno: minimizar o Big Picture e ativar a janela do FMF (`xdotool windowminimize` / `windowactivate`) |
+| `wmctrl -b add,fullscreen` na janela do FMF | nao serve: o jogo nao reescala, fica no canto. Tela cheia so pelo Options do jogo |
+| Fechar e abrir o jogo de novo, e Steam Link no **3G** | ok, fluido |
+
+Pendente: resolver o Big Picture por cima (trazer o jogo para frente sozinho, ou
+nao abrir o jogo no boot e dar Play pelo Big Picture); teste com amigos (RPT).
