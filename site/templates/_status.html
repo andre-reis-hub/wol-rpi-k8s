@@ -1,3 +1,23 @@
+{% if online and gpu_falhou %}
+{# GPU fora do barramento (Xid 79, visto pelo agente no log do kernel). O <style>
+   vem junto com o fragmento: some sozinho quando a placa volta. #}
+<style>
+    body { background: #3d0a0a !important; }
+    .gpu-alerta { background: #b3261e; color: #fff; padding: 0.75rem 1rem;
+                  border-radius: 0.5rem; margin-bottom: 0.75rem; }
+    .gpu-alerta small { color: #ffdcd8; }
+</style>
+<div class="gpu-alerta">
+    <strong>⚠️ A placa de vídeo do PC travou</strong><br>
+    <small>Jogos por streaming (Steam) não funcionam até reiniciar o PC. Os servidores
+        dedicados (Palworld, Valheim...) seguem normais.
+    {% if is_admin %}Para resolver: ⏻ Desligar PC e depois ⚡ Ligar PC — o painel manda
+        os comandos de ligar extras sozinho.{% else %}Avise o administrador.{% endif %}
+    {% if is_admin and state.gpu_erro %}<br><code style="font-size: 0.75rem;">{{ state.gpu_erro }}</code>{% endif %}
+    </small>
+</div>
+{% endif %}
+
 {% if online %}
 
 <p style="margin-bottom: 0.5rem;"><strong class="status-online">● Online</strong></p>
@@ -59,22 +79,47 @@
 {% elif shutting_down %}
 
 <p><strong class="status-waking">⏻ Desligando...</strong></p>
+{% if state.desligou_travado %}
+<p><small>Desligando com a placa de vídeo travada: o PC deve <strong>travar no final</strong>
+(cooler e LEDs ligados). É esperado. Para religar, use ⚡ Ligar PC: o painel manda
+vários comandos de ligar, 1 min entre eles, até ele responder.</small></p>
+{% else %}
 <p><small>Comando enviado. O PC pode levar 1–2 min para desligar completamente.
 Aguarde antes de ligar novamente.</small></p>
+{% endif %}
 
-{% elif waking %}
+{% elif waking or religando %}
 
 <p><strong class="status-waking">⏳ Ligando...</strong></p>
+{% if religando %}
+<p><small>Modo placa travada: comando de ligar {{ state.religando.enviados or 1 }} de 4 enviado
+(1 min entre eles; normalmente o 2º apaga o PC e o 3º liga). Leva até ~6 min.</small></p>
+{% else %}
 <p><small>Pacote WoL enviado. O PC pode levar 1–3 min para inicializar.</small></p>
+{% endif %}
 
 {% else %}
 
 <p style="margin-bottom: 0.5rem;"><strong class="status-offline">● Offline</strong></p>
 {# Botao de ligar SEMPRE visivel #}
+{% if state.desligou_travado %}
+<p><small style="color: var(--pico-muted-color);">O último desligamento foi com a placa de vídeo
+travada: o Ligar vai mandar até 4 comandos, 1 min entre eles (~6 min).</small></p>
+{% endif %}
 <form hx-post="/wol"
       hx-target="#status-box"
       hx-swap="innerHTML">
     <button type="submit">⚡ Ligar PC</button>
 </form>
+{% if is_admin and not state.desligou_travado %}
+<details style="margin-top: 0.5rem;">
+    <summary style="cursor: pointer; color: var(--pico-muted-color); font-size: 0.85rem;">PC travado e não liga?</summary>
+    <p><small>Se o PC travou sozinho (cooler e LEDs ligados, sem resposta), este botão manda
+    até 4 comandos de ligar, 1 min entre eles.</small></p>
+    <form hx-post="/wol?travado=1" hx-target="#status-box" hx-swap="innerHTML">
+        <button type="submit" class="outline secondary">⚡ Ligar (modo placa travada)</button>
+    </form>
+</details>
+{% endif %}
 
 {% endif %}

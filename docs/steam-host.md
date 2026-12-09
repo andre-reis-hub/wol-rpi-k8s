@@ -225,6 +225,21 @@ e um desktop com a conta Steam logada.
     `kubectl -n steam-host-01 delete pods --field-selector=status.phase=Failed`.
   - O painel agora detecta isso (pod recusado com "GPU" na mensagem): escala para 0
     e mostra "A placa de video do PC travou" ate o PC reiniciar.
+  - **Alerta geral (2026-12-09):** o `agent/agent.py` do i9 manda `gpu_ok` no
+    `/api/register` (procura "fallen off the bus" no `journalctl -k -b`; nao chama o
+    nvidia-smi, que pode travar). Com `gpu_ok=false` o painel fica com fundo vermelho
+    e faixa "A placa de video do PC travou" para todos, e o Jogar nao sobe o pod.
+  - **Desligar travado:** com a GPU caida o desligamento termina limpo (sync e
+    journal encerrados no log), mas a placa-mae trava no corte de energia (cooler e
+    LEDs ligados, nem Caps Lock responde). Receita empirica do dono: 2 WoL com ~1 min
+    de intervalo fazem ele apagar, o 3o liga. O painel grava `desligou_travado` ao
+    desligar com a GPU caida, e o proximo "Ligar PC" (ou "Jogar") manda WoL a cada
+    60 s ate o PC responder ao ping, no maximo 4 (~6 min), numa thread do painel
+    (retoma se o wol-panel reiniciar no meio). Admin tem "Ligar (modo placa
+    travada)" para quando o PC travou sozinho, sem passar pelo Desligar do painel.
+  - `/api/register` agora so atualiza os campos do agente. Antes sobrescrevia o
+    `state.json` inteiro a cada minuto e apagava o `play_pending` do Jogar logo que
+    o PC ligava.
 
 - **Xorg do container nao sobe ("failed to acquire modesetting permission")**:
   o Xorg do pod tentou usar o driver `nvidia`. Conferir no pod:

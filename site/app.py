@@ -2,6 +2,8 @@ import json
 import os
 import re
 import subprocess
+import threading
+import time
 from datetime import datetime, timedelta
 from functools import wraps
 
@@ -162,6 +164,82 @@ def load_state():
 def save_state(state):
     with open(STATE_FILE, 'w') as f:
         json.dump(state, f)
+
+
+# Agente, requisicoes e a thread de religar mexem no mesmo state.json
+_state_lock = threading.RLock()
+
+
+def update_state(**campos):
+    """Le, altera so os campos dados (None remove) e grava, sob lock."""
+    with _state_lock:
+        state = load_state()
+        for k, v in campos.items():
+            if v is None:
+                state.pop(k, None)
+            else:
+                state[k] = v
+        save_state(state)
+        return state
+
+
+def gpu_falhou(state, online):
+    """O agente do i9 achou Xid 79 ("fallen off the bus") no kernel deste boot."""
+    return online and state.get('gpu_ok') is False
+
+
+# ---- PC desligado com a GPU caida ----
+# Com a GTX 1660 fora do barramento, o desligamento termina limpo (sync feito,
+# journal encerrado) mas a placa-mae trava no corte de energia: cooler e LEDs
+# ligados, sem resposta. Receita empirica: 2 WoL com ~1 min de intervalo fazem
+# ele apagar de vez, e o 3o liga. O painel lembra disso (desligou_travado) e o
+# "Ligar PC" manda WoL a cada RELIGAR_INTERVALO ate o PC responder ao ping.
+RELIGAR_MAX = 4
+RELIGAR_INTERVALO = 60
+RELIGAR_ESPERA_FINAL = 180  # boot depois do ultimo WoL
+
+
+def _religar_travado(inicio=1):
+    for n in range(inicio, RELIGAR_MAX + 1):
+        wakeonlan.send_magic_packet(PC_MAC)
+        agora = datetime.utcnow().isoformat()
+        update_state(waking=True, waking_since=agora,
+                     religando={'enviados': n, 'since': agora})
+        espera = RELIGAR_ESPERA_FINAL if n == RELIGAR_MAX else RELIGAR_INTERVALO
+        for _ in range(espera // 5):
+            time.sleep(5)
+            if pc_online():
+                update_state(religando=None, desligou_travado=None)
+                return
+    # Nao ligou: mantem desligou_travado (proximo "Ligar" repete a sequencia)
+    update_state(religando=None)
+
+
+def _religando_ativo(state):
+    r = state.get('religando') or {}
+    if not r.get('since'):
+        return False
+    elapsed = (datetime.utcnow() - datetime.fromisoformat(r['since'])).total_seconds()
+    return elapsed < RELIGAR_ESPERA_FINAL + 30
+
+
+def ligar_pc(forcar_travado=False):
+    """WoL normal, ou a sequencia de varios WoL se o PC desligou travado."""
+    with _state_lock:
+        state = load_state()
+        if _religando_ativo(state):
+            return  # sequencia ja em andamento
+        agora = datetime.utcnow().isoformat()
+        if forcar_travado or state.get('desligou_travado'):
+            state['desligou_travado'] = True
+            state['religando'] = {'enviados': 0, 'since': agora}
+            save_state(state)
+            threading.Thread(target=_religar_travado, daemon=True).start()
+            return
+        wakeonlan.send_magic_packet(PC_MAC)
+        state.update(waking=True, waking_since=agora,
+                     shutting_down=False, shutting_down_since=None)
+        save_state(state)
 
 
 def is_waking(state):
@@ -549,7 +627,9 @@ def status_fragment():
         online = False  # nao mostra "online" enquanto desliga
     is_admin = session.get('role') == 'admin'
     return render_template('_status.html', online=online, waking=waking,
-                           shutting_down=shutting_down, state=state, is_admin=is_admin)
+                           shutting_down=shutting_down, state=state, is_admin=is_admin,
+                           gpu_falhou=gpu_falhou(state, online),
+                           religando=_religando_ativo(state))
 
 
 @app.route('/game-fragment/<game>')
@@ -565,7 +645,7 @@ def game_fragment(game):
         state = load_state()
         pendente = play_pendente(state, game)
         # Aviso de GPU caida vale ate o PC reiniciar (offline limpa)
-        gpu_caiu = online and bool(state.get('gpu_caiu'))
+        gpu_caiu = online and (bool(state.get('gpu_caiu')) or gpu_falhou(state, online))
         if not online and state.pop('gpu_caiu', None):
             save_state(state)
         if pendente and online and replicas is not None:
@@ -605,6 +685,7 @@ def game_fragment(game):
         players=players, fonte_ok=fonte_ok, metrics=metrics,
         endereco=endereco, is_admin=is_admin, chat=chat,
         pendente=pendente, pronto=pronto, gpu_caiu=gpu_caiu,
+        gpu_agente=g.get('tipo') == 'stream' and gpu_falhou(load_state(), online),
     )
 
 
@@ -626,17 +707,15 @@ def game_play(game):
     state = load_state()
     if is_shutting_down(state):
         return game_fragment(game)  # PC desligando: WoL agora se perderia
-    state.pop('gpu_caiu', None)
     if pc_online():
+        if state.get('gpu_ok') is False:
+            return game_fragment(game)  # agente viu Xid 79: so reiniciando o PC
         scale_game(game, 1)
-        state.pop('play_pending', None)
+        update_state(play_pending=None, gpu_caiu=None)
     else:
-        wakeonlan.send_magic_packet(PC_MAC)
-        agora = datetime.utcnow().isoformat()
-        state['waking'] = True
-        state['waking_since'] = agora
-        state['play_pending'] = {'game': game, 'since': agora}
-    save_state(state)
+        update_state(play_pending={'game': game, 'since': datetime.utcnow().isoformat()},
+                     gpu_caiu=None)
+        ligar_pc()
     return game_fragment(game)
 
 
@@ -653,13 +732,10 @@ def game_stop(game):
 @app.route('/wol', methods=['POST'])
 @login_required
 def wol():
-    wakeonlan.send_magic_packet(PC_MAC)
-    state = load_state()
-    state['waking'] = True
-    state['waking_since'] = datetime.utcnow().isoformat()
-    state['shutting_down'] = False
-    state['shutting_down_since'] = None
-    save_state(state)
+    # ?travado=1 (admin): sequencia de varios WoL mesmo sem o painel ter
+    # registrado o desligamento travado (ex.: PC travou sozinho)
+    forcar = request.args.get('travado') == '1' and session.get('role') == 'admin'
+    ligar_pc(forcar_travado=forcar)
     return ''
 
 
@@ -680,6 +756,8 @@ def shutdown():
         if result.returncode == 0:
             # Marca o estado "desligando" para o painel mostrar corretamente
             state = load_state()
+            if state.get('gpu_ok') is False or state.get('gpu_caiu'):
+                state['desligou_travado'] = True
             state['shutting_down'] = True
             state['shutting_down_since'] = datetime.utcnow().isoformat()
             state['waking'] = False
@@ -702,9 +780,17 @@ def register():
         if auth != f'Bearer {REGISTER_TOKEN}':
             return {'error': 'unauthorized'}, 401
     data = request.get_json(silent=True) or {}
-    state = {'ip': data.get('ip'), 'services': data.get('services', []),
-             'last_seen': datetime.utcnow().isoformat(), 'waking': False, 'waking_since': None}
-    save_state(state)
+    # Atualiza so os campos do agente: sobrescrever o state inteiro apagava
+    # play_pending/gpu_caiu/desligou_travado a cada minuto
+    with _state_lock:
+        state = load_state()
+        state.update({'ip': data.get('ip'), 'services': data.get('services', []),
+                      'last_seen': datetime.utcnow().isoformat(),
+                      'waking': False, 'waking_since': None,
+                      'gpu_ok': data.get('gpu_ok'), 'gpu_erro': data.get('gpu_erro', '')})
+        state.pop('religando', None)
+        state.pop('desligou_travado', None)  # agente rodando = PC ligou
+        save_state(state)
     return {'ok': True}
 
 
@@ -1006,4 +1092,9 @@ def palworld_announce():
 #                   auth=(PALWORLD_API_USER, PALWORLD_API_PASS), timeout=4)
 #     return '<p><small>Mundo salvo.</small></p>'
 if __name__ == '__main__':
+    _st = load_state()
+    if _religando_ativo(_st):
+        threading.Thread(target=_religar_travado,
+                         args=(_st['religando'].get('enviados', 0) + 1,),
+                         daemon=True).start()
     app.run(host='0.0.0.0', port=5000, threaded=True)

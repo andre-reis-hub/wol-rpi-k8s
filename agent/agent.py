@@ -66,8 +66,27 @@ def get_k8s_services():
         return []
 
 
+def get_gpu_status():
+    """(ok, detalhe). Le o log do kernel deste boot em vez de chamar o
+    nvidia-smi: com a GTX 1660 fora do barramento (Xid 79) o nvidia-smi pode
+    travar, o journalctl nao. ok=None se nao deu para verificar."""
+    try:
+        r = subprocess.run(
+            ['journalctl', '-k', '-b', '--no-pager', '-q', '-g', 'fallen off the bus'],
+            capture_output=True, text=True, timeout=15,
+        )
+        linhas = [l for l in r.stdout.splitlines() if l.strip()]
+        if linhas:
+            return False, linhas[-1][-200:]
+        return True, ''
+    except Exception as e:
+        log.warning(f'Falha ao verificar GPU: {e}')
+        return None, ''
+
+
 def register(ip, services):
-    payload = {'ip': ip, 'services': services}
+    gpu_ok, gpu_erro = get_gpu_status()
+    payload = {'ip': ip, 'services': services, 'gpu_ok': gpu_ok, 'gpu_erro': gpu_erro}
     headers = {'Authorization': f'Bearer {REGISTER_TOKEN}'}
     try:
         r = requests.post(
@@ -77,7 +96,7 @@ def register(ip, services):
             timeout=5,
         )
         r.raise_for_status()
-        log.info(f'Registrado: ip={ip}, serviços={len(services)}')
+        log.info(f'Registrado: ip={ip}, serviços={len(services)}, gpu_ok={gpu_ok}')
     except Exception as e:
         log.warning(f'Falha ao registrar no painel: {e}')
 
