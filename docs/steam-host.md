@@ -217,6 +217,14 @@ e um desktop com a conta Steam logada.
   este projeto (ver `docs/operacao/gpu-d3cold-note.md`); so volta com reboot. Mitigacao
   instalada em 2026-12-01: `/etc/udev/rules.d/80-nvidia-no-d3cold.rules`
   (`power/control=on`, `d3cold_allowed=0`).
+  - 2026-12-09 12:23:54: caiu de novo **com a regra ativa** (idle, P8, nada antes no
+    log), 6 s antes de clicarem Jogar. 4a queda (29/11, 30/11, 01/12, 09/12): aponta
+    para hardware (encaixe/slot PCIe, cabo de energia da placa, fonte, BIOS).
+  - Efeito no k8s: kubelet recusa o pod (`UnexpectedAdmissionError`, "GPU is lost")
+    e o ReplicaSet recria sem parar: **4526 pods Failed** em ~12 min. Limpeza:
+    `kubectl -n steam-host-01 delete pods --field-selector=status.phase=Failed`.
+  - O painel agora detecta isso (pod recusado com "GPU" na mensagem): escala para 0
+    e mostra "A placa de video do PC travou" ate o PC reiniciar.
 
 - **Xorg do container nao sobe ("failed to acquire modesetting permission")**:
   o Xorg do pod tentou usar o driver `nvidia`. Conferir no pod:

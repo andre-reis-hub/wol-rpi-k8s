@@ -17,6 +17,16 @@
 {% elif not online %}
 <p><small style="color: var(--pico-muted-color);">PC offline — ligue o PC primeiro.</small></p>
 
+{% elif gpu_caiu %}
+{# GPU caiu do barramento (Xid 79): nada sobe ate reiniciar o PC #}
+<p><strong class="status-offline">⚠️ A placa de vídeo do PC travou</strong></p>
+<p><small style="color: var(--pico-muted-color);">O Steam foi desligado. Só volta reiniciando o PC
+    {% if is_admin %}(⏻ Desligar PC, esperar 1 min e ligar de novo){% else %}— avise o administrador{% endif %}.</small></p>
+<form hx-post="/game/{{ game }}/play" hx-target="#game-box-{{ game }}" hx-swap="innerHTML"
+      style="margin-top: 0.5rem;">
+    <button type="submit" class="outline secondary">Tentar de novo mesmo assim</button>
+</form>
+
 {% elif pendente %}
 {# PC ja responde, mas o Kubernetes ainda nao aceitou o scale (boot recente) #}
 <p><strong>⏳ PC ligado, subindo o servidor...</strong></p>

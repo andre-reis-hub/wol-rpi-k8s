@@ -214,25 +214,31 @@ def scale_game(game, replicas):
         return False
 
 
-def stream_pronto(game):
-    """True se ha pod Ready do deployment (readiness = desktop/Xorg de pe;
-    o Steam termina de abrir uns segundos depois)."""
+def stream_estado(game):
+    """'pronto' se ha pod Ready (desktop/Xorg de pe; o Steam abre uns segundos
+    depois), 'gpu' se o kubelet esta recusando o pod porque a GPU caiu (Xid 79:
+    so volta com reboot do PC), senao 'iniciando'."""
     g = GAMES[game]
     try:
         url = (f"{K8S_API}/api/v1/namespaces/{g['namespace']}/pods"
                f"?labelSelector=app%3D{g['deployment']}")
-        r = requests.get(url, headers=_k8s_headers(), verify=_k8s_verify(), timeout=4)
+        r = requests.get(url, headers=_k8s_headers(), verify=_k8s_verify(), timeout=6)
         if r.status_code != 200:
-            return False
+            return 'iniciando'
+        recusado = False
         for pod in r.json().get('items', []):
             if pod.get('metadata', {}).get('deletionTimestamp'):
                 continue
-            for c in pod.get('status', {}).get('conditions', []):
+            st = pod.get('status', {})
+            for c in st.get('conditions', []):
                 if c.get('type') == 'Ready' and c.get('status') == 'True':
-                    return True
+                    return 'pronto'
+            if (st.get('reason') == 'UnexpectedAdmissionError'
+                    and 'GPU' in (st.get('message') or '')):
+                recusado = True
+        return 'gpu' if recusado else 'iniciando'
     except Exception:
-        pass
-    return False
+        return 'iniciando'
 
 
 def play_pendente(state, game):
@@ -554,10 +560,14 @@ def game_fragment(game):
     g = GAMES[game]
     online = pc_online()
     replicas = get_game_replicas(game) if online else None
-    pendente, pronto = False, False
+    pendente, pronto, gpu_caiu = False, False, False
     if g.get('tipo') == 'stream':
         state = load_state()
         pendente = play_pendente(state, game)
+        # Aviso de GPU caida vale ate o PC reiniciar (offline limpa)
+        gpu_caiu = online and bool(state.get('gpu_caiu'))
+        if not online and state.pop('gpu_caiu', None):
+            save_state(state)
         if pendente and online and replicas is not None:
             # PC subiu depois do "Jogar": liga o pod (k8s pode demorar a
             # responder logo apos o boot; tenta de novo no proximo refresh)
@@ -568,7 +578,16 @@ def game_fragment(game):
                 pendente = False
     ligado = bool(replicas) if replicas is not None else False
     if g.get('tipo') == 'stream' and ligado:
-        pronto = stream_pronto(game)
+        estado = stream_estado(game)
+        pronto = estado == 'pronto'
+        if estado == 'gpu':
+            # Sem GPU o ReplicaSet recria o pod sem parar (milhares de pods
+            # Failed). Desliga e avisa: precisa reiniciar o PC.
+            scale_game(game, 0)
+            ligado, gpu_caiu = False, True
+            state = load_state()
+            state['gpu_caiu'] = datetime.utcnow().isoformat()
+            save_state(state)
     players, fonte_ok = get_players(game, ligado) if online else ([], True)
     metrics = get_palworld_metrics() if (online and ligado and g['fonte_players'] == 'rest') else None
     chat = get_loki_chat(game)  # sempre, mesmo desligado (mostra historico)
@@ -585,7 +604,7 @@ def game_fragment(game):
         game=game, g=g, online=online, ligado=ligado,
         players=players, fonte_ok=fonte_ok, metrics=metrics,
         endereco=endereco, is_admin=is_admin, chat=chat,
-        pendente=pendente, pronto=pronto,
+        pendente=pendente, pronto=pronto, gpu_caiu=gpu_caiu,
     )
 
 
@@ -607,6 +626,7 @@ def game_play(game):
     state = load_state()
     if is_shutting_down(state):
         return game_fragment(game)  # PC desligando: WoL agora se perderia
+    state.pop('gpu_caiu', None)
     if pc_online():
         scale_game(game, 1)
         state.pop('play_pending', None)
@@ -665,6 +685,7 @@ def shutdown():
             state['waking'] = False
             state['waking_since'] = None
             state.pop('play_pending', None)
+            state.pop('gpu_caiu', None)
             save_state(state)
             return render_template('_status.html', online=False, waking=False,
                                    shutting_down=True, state=state,
