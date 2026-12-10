@@ -48,7 +48,9 @@
 {% endif %}
 
 {% elif ligado %}
-{% if g.tipo == 'stream' %}
+{% if g.tipo == 'stream' and helper and helper.login %}
+<p><strong class="status-waking">● Ligado, falta o login da Steam</strong></p>
+{% elif g.tipo == 'stream' %}
 <p><strong class="status-online">● Pronto pra jogar</strong></p>
 {% else %}
 <p><strong class="status-online">● Servidor Online</strong></p>
@@ -95,9 +97,25 @@
 {% if g.tipo == 'stream' %}
 {# ---- Steam em streaming: Steam Link (relay da Valve) funciona de qualquer
      rede, sem VPN e sem porta no roteador. Moonlight fica so como avancado. ---- #}
+{% if helper and helper.login %}
+{# ---- Steam deste host sem conta logada: QR (so admin; a imagem e so a janela de login) ---- #}
+<p style="font-size: 0.95rem; margin-bottom: 0.4rem;"><strong>🔑 A Steam deste host precisa de login.</strong></p>
+{% if is_admin %}
+<p style="font-size: 0.85rem; margin-bottom: 0.4rem;">No celular: app <em>Steam</em> → ícone do escudo
+    (<em>Steam Guard</em>) → <em>Ler código QR</em> → aponte para o QR abaixo. A senha não passa pelo painel.</p>
+<div hx-get="/game/{{ game }}/login-qr" hx-trigger="load, every 5s" hx-swap="innerHTML"
+     style="background: #fff; padding: 0.3rem; border-radius: 0.5rem; margin-bottom: 0.5rem;"></div>
+{% else %}
+<p><small style="color: var(--pico-muted-color);">Aguardando o administrador fazer o login.</small></p>
+{% endif %}
+{% else %}
 <p style="font-size: 0.95rem; margin-bottom: 0.4rem;">
     📱 Abra o app <strong>Steam Link</strong> (celular, TV ou PC) e escolha este PC.
 </p>
+{% if helper and helper.jogo %}
+<p style="font-size: 0.85rem; margin-bottom: 0.4rem;">🎮 Aberto agora: <strong>{{ helper.jogo }}</strong></p>
+{% endif %}
+{% endif %}
 <details style="margin-top: 0.25rem;">
     <summary style="cursor: pointer; font-size: 0.95rem;">👥 Jogar com amigos</summary>
     <div style="margin-top: 0.4rem; font-size: 0.9rem; line-height: 1.5;">
@@ -165,7 +183,11 @@
 
 {% else %}
 {# ---- Servidor desligado: botao LIGAR sempre visivel (fora de recolhimento) ---- #}
-{% if g.tipo == 'stream' %}
+{% if g.tipo == 'stream' and bloqueado_por %}
+<p><small style="color: var(--pico-muted-color);">🔒 <strong>{{ bloqueado_por }}</strong> está ligado.
+    Só um host Steam por vez (mesma placa de vídeo).
+    {% if is_admin %}Desligue ele no card dele para liberar este.{% endif %}</small></p>
+{% elif g.tipo == 'stream' %}
 <form hx-post="/game/{{ game }}/play"
       hx-target="#game-box-{{ game }}"
       hx-swap="innerHTML"

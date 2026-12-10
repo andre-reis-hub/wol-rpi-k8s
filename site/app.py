@@ -139,6 +139,21 @@ GAMES = {
         'tipo': 'stream',           # card mostra "como entrar" em vez de IP:porta
         'ip_local': '192.168.15.14',
         'porta_novnc': 8083,
+        'porta_helper': 8084,       # steam-host-helper: status + QR de login
+        'fonte_players': None,
+        'chat_filtro': None,
+        'chat_regex': None,
+    },
+    # Segunda conta Steam. Um host Steam por vez (mesma GPU e mesmas portas).
+    'steam-host-02': {
+        'nome': 'Steam - Conta 2',
+        'emoji': '🕹️',
+        'namespace': 'steam-host-02',
+        'deployment': 'steam-host',
+        'tipo': 'stream',
+        'ip_local': '192.168.15.14',
+        'porta_novnc': 8083,
+        'porta_helper': 8084,
         'fonte_players': None,
         'chat_filtro': None,
         'chat_regex': None,
@@ -317,6 +332,31 @@ def stream_estado(game):
         return 'gpu' if recusado else 'iniciando'
     except Exception:
         return 'iniciando'
+
+
+STEAM_HELPER_TOKEN = os.environ.get('STEAM_HELPER_TOKEN', '')
+
+
+def helper_get(game, caminho, timeout=3):
+    """GET no steam-host-helper do pod (so LAN, com token). None se falhar."""
+    g = GAMES[game]
+    if not STEAM_HELPER_TOKEN or not g.get('porta_helper'):
+        return None
+    try:
+        r = requests.get(f"http://{g['ip_local']}:{g['porta_helper']}{caminho}",
+                         headers={'X-Token': STEAM_HELPER_TOKEN}, timeout=timeout)
+        return r if r.status_code == 200 else None
+    except Exception:
+        return None
+
+
+def outro_stream_ligado(game):
+    """Nome de outro host Steam ligado (ou None). Hosts Steam usam a mesma GPU
+    e as mesmas portas (hostNetwork): so um por vez."""
+    for outro, g in GAMES.items():
+        if outro != game and g.get('tipo') == 'stream' and get_game_replicas(outro):
+            return g['nome']
+    return None
 
 
 def play_pendente(state, game):
@@ -648,7 +688,7 @@ def game_fragment(game):
         gpu_caiu = online and (bool(state.get('gpu_caiu')) or gpu_falhou(state, online))
         if not online and state.pop('gpu_caiu', None):
             save_state(state)
-        if pendente and online and replicas is not None:
+        if pendente and online and replicas is not None and not outro_stream_ligado(game):
             # PC subiu depois do "Jogar": liga o pod (k8s pode demorar a
             # responder logo apos o boot; tenta de novo no proximo refresh)
             if replicas or scale_game(game, 1):
@@ -668,6 +708,13 @@ def game_fragment(game):
             state = load_state()
             state['gpu_caiu'] = datetime.utcnow().isoformat()
             save_state(state)
+    bloqueado_por, helper = None, None
+    if g.get('tipo') == 'stream' and online:
+        if not ligado:
+            bloqueado_por = outro_stream_ligado(game)
+        elif pronto:
+            r = helper_get(game, '/status')
+            helper = r.json() if r is not None else None
     players, fonte_ok = get_players(game, ligado) if online else ([], True)
     metrics = get_palworld_metrics() if (online and ligado and g['fonte_players'] == 'rest') else None
     chat = get_loki_chat(game)  # sempre, mesmo desligado (mostra historico)
@@ -686,7 +733,37 @@ def game_fragment(game):
         endereco=endereco, is_admin=is_admin, chat=chat,
         pendente=pendente, pronto=pronto, gpu_caiu=gpu_caiu,
         gpu_agente=g.get('tipo') == 'stream' and gpu_falhou(load_state(), online),
+        bloqueado_por=bloqueado_por, helper=helper,
     )
+
+
+@app.route('/game/<game>/login-qr')
+@login_required
+@admin_required
+def game_login_qr(game):
+    """Trecho atualizado a cada 5 s no card: QR do login da Steam do host."""
+    if game not in GAMES or GAMES[game].get('tipo') != 'stream':
+        return '', 404
+    r = helper_get(game, '/status')
+    if r is None or not r.json().get('login'):
+        return ('<p><small style="color: var(--pico-muted-color);">Sem login pendente '
+                '(ou a Steam ainda está abrindo).</small></p>')
+    t = int(datetime.utcnow().timestamp())
+    return (f'<img src="/game/{game}/login.png?t={t}" alt="QR de login da Steam" '
+            'style="max-width: 100%; border-radius: 0.4rem;">')
+
+
+@app.route('/game/<game>/login.png')
+@login_required
+@admin_required
+def game_login_png(game):
+    """Proxy da janela de login (so ela) servida pelo steam-host-helper."""
+    if game not in GAMES or GAMES[game].get('tipo') != 'stream':
+        return '', 404
+    r = helper_get(game, '/login.png', timeout=8)
+    if r is None:
+        return '', 404
+    return r.content, 200, {'Content-Type': 'image/png', 'Cache-Control': 'no-store'}
 
 
 @app.route('/game/<game>/start', methods=['POST'])
@@ -694,6 +771,8 @@ def game_fragment(game):
 def game_start(game):
     if game not in GAMES:
         return '', 404
+    if GAMES[game].get('tipo') == 'stream':
+        return game_play(game)
     scale_game(game, 1)
     return game_fragment(game)
 
@@ -710,6 +789,8 @@ def game_play(game):
     if pc_online():
         if state.get('gpu_ok') is False:
             return game_fragment(game)  # agente viu Xid 79: so reiniciando o PC
+        if outro_stream_ligado(game):
+            return game_fragment(game)  # card mostra qual esta ligado
         scale_game(game, 1)
         update_state(play_pending=None, gpu_caiu=None)
     else:
