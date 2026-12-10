@@ -257,12 +257,46 @@ e um desktop com a conta Steam logada.
 - **Flatpak quebrado depois de atualizar a imagem**: desligar, apagar
   `/var/lib/rancher/steam-host-01/.local/share/flatpak`, ligar de novo.
 
-## Varias instancias (decisao pendente)
+## steam-host-helper (vigia do Big Picture + QR de login)
 
-Hoje: uma instancia (`steam-host-01`). Nova instancia = nova pasta em
-`overlays/` (namespace, PV, path, nome) + Application.
+`base/steam-host-helper.py`, no ConfigMap `steam-host-gpu`; o `75-steam-host-gpu.sh`
+cria o programa no supervisor (usuario `default`, log no `kubectl logs`).
 
-Limites para rodar duas **ao mesmo tempo**:
+- **Vigia:** se o Big Picture esta na frente com a tela "iniciando jogo" (>= 90%
+  preto, 2 leituras seguidas a cada 2 s) e existe janela de jogo (processo com
+  `SteamAppId` > 0), minimiza o Big Picture e ativa o jogo. Medido em 2026-12-10:
+  Big Picture na biblioteca = 4,8% preto (nao mexe); preso por cima do jogo = 98,8%.
+  Acontece quando o Steam Link conecta (ou abre o atalho do jogo) com o jogo ja aberto.
+- **HTTP** em `192.168.15.14:8084` (so o IP da LAN), header `X-Token` =
+  `HELPER_TOKEN` do Secret (sem token o HTTP nem sobe):
+  - `/status`: `{"login", "jogo", "bp_na_frente"}`
+  - `/login.png`: captura **so da janela de login da Steam**; 404 se nao ha login
+    pendente (a tela da sessao logada nunca sai por aqui).
+- Painel: card mostra "Aberto agora: <jogo>"; com login pendente mostra o QR (so
+  admin) atualizando a cada 5 s. Login pelo app Steam do celular (Steam Guard →
+  Ler codigo QR): a senha nao passa pelo painel nem pelo Git.
+- Token no painel: `STEAM_HELPER_TOKEN` no `site/.env` do RPi (mesmo valor em
+  todos os `steam-host-secrets`).
+
+## Varias instancias
+
+`steam-host-02` (2026-12-10): segunda conta Steam do André, sem jogo fixo
+(`STEAM_ARGS` da base). PV em `/var/lib/rancher/steam-host-02` (criar a pasta com
+sudo antes do primeiro start: PV `local` nao cria). Secret criado a mao igual ao
+01 (`SUNSHINE_PASS`, `USER_PASSWORD`, `VNC_PASS`, `HELPER_TOKEN`). Application
+`k8s/argocd-apps/steam-host-02-app.yaml` aplicada com `kubectl apply`.
+RBAC do painel em `k8s/rbac/rbac.yaml`.
+
+**Um host Steam ligado por vez**, garantido pelo painel (`outro_stream_ligado`):
+o card do outro mostra "🔒 <nome> está ligado". Nova instancia = nova pasta em
+`overlays/` (namespace, PV, path, nome) + Application + Secret + RBAC + entrada
+em `GAMES` no `site/app.py`.
+
+Host para amigo (conta Steam dele): nao feito. Antes precisa isolar o pod
+(hoje privileged + hostNetwork + /dev/input do host: quem controla o desktop
+esta perto de root no i9) e um login por pessoa (convite do launchpad).
+
+Limites para rodar duas **ao mesmo tempo** (nao feito):
 
 1. **GPU**: o device plugin anuncia 1 GPU; o segundo pod fica Pending. Opcao:
    *time-slicing* no device plugin (`config.sharing.timeSlicing.resources[].replicas: N`)

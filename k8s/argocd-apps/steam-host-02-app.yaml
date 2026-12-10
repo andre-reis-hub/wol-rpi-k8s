@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: steam-host-02
+  namespace: argocd
+spec:
+  destination:
+    namespace: steam-host-02
+    server: https://kubernetes.default.svc
+  ignoreDifferences:
+  - group: apps
+    jsonPointers:
+    - /spec/replicas
+    kind: Deployment
+  project: default
+  source:
+    path: k8s/games/steam-host/overlays/steam-host-02
+    repoURL: https://github.com/andre-reis-hub/wol-rpi-k8s.git
+  syncPolicy:
+    automated: {}
+    syncOptions:
+      # Sem isto, um sync causado por outra mudanca aplica o replicas: 0 do Git
+      # e desliga o pod ligado pelo painel (ignoreDifferences so afeta o diff).
+      - RespectIgnoreDifferences=true

@@ -1,0 +1,24 @@
+# Instancia steam-host-02: segunda conta Steam do André (sem jogo fixo).
+# Uma instancia ligada por vez: as duas usam hostNetwork (mesmas portas) e a
+# mesma GPU. O painel do RPi impede ligar uma com a outra ligada.
+# Primeiro login: QR code no card do painel (admin) ou desktop web na LAN.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: steam-host-02
+resources:
+  - namespace.yaml
+  - pv-pvc.yaml
+  - ../../base
+labels:
+  - pairs:
+      instance: steam-host-02
+    includeSelectors: false
+    includeTemplates: true
+patches:
+  - target:
+      kind: Deployment
+      name: steam-host
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: steam-host-02
