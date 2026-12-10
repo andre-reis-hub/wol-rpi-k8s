@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""steam-host-helper: roda no container (supervisor, usuario "default").
+
+1. Vigia do Big Picture. Quando o Steam Link conecta com um jogo ja aberto, o
+   Big Picture abre POR CIMA e fica preso na tela "iniciando jogo" (fundo preto,
+   logo girando, "ABORT GAME"), so com o som do jogo. Se o Big Picture esta na
+   frente com essa tela e existe janela de jogo, minimiza o Big Picture e ativa
+   o jogo. Outras telas do Big Picture (biblioteca, loja...) nao sao tocadas.
+
+2. QR de login. Se a Steam esta pedindo login, serve SO a janela de login (com
+   o QR) para o painel do RPi. Sem login pendente, /login.png da 404: a tela
+   da sessao logada nunca sai daqui.
+
+HTTP so com token (header X-Token = env STEAM_HELPER_TOKEN; sem token o servidor
+nem sobe) e so no IP da LAN (STEAM_HOST_LAN_IP). Nunca expor no cloudflared.
+"""
+import hmac
+import http.server
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+DISPLAY = os.environ.get('DISPLAY', ':55')
+PORT = int(os.environ.get('STEAM_HELPER_PORT', '8084'))
+BIND = os.environ.get('STEAM_HOST_LAN_IP', '192.168.15.14')
+TOKEN = os.environ.get('STEAM_HELPER_TOKEN', '')
+INTERVALO = 2
+
+BP_TITULO = 'Steam Big Picture Mode'
+# Titulos da janela de login do cliente Steam (EN/PT)
+LOGIN_RE = re.compile(r'^(Sign in to Steam|Steam Sign In|Iniciar sess|Entrar na Steam)', re.I)
+# Tela "iniciando jogo" do Big Picture: quase tudo preto puro
+PRETO_LIMIAR = 12        # 0-255 em cinza
+PRETO_FRACAO = 0.90
+
+
+def log(msg):
+    print(time.strftime('%H:%M:%S'), msg, flush=True)
+
+
+def run(*cmd, timeout=5):
+    env = dict(os.environ, DISPLAY=DISPLAY)
+    return subprocess.run(cmd, capture_output=True, timeout=timeout, env=env)
+
+
+def janelas():
+    """[(id_int, pid, titulo)] via wmctrl -lp."""
+    try:
+        out = run('wmctrl', '-lp').stdout.decode(errors='replace')
+    except Exception:
+        return []
+    res = []
+    for linha in out.splitlines():
+        p = linha.split(None, 4)
+        if len(p) < 4:
+            continue
+        try:
+            wid = int(p[0], 16)
+        except ValueError:
+            continue
+        pid = int(p[2]) if p[2].isdigit() else 0
+        res.append((wid, pid, p[4] if len(p) > 4 else ''))
+    return res
+
+
+def app_id(pid):
+    """AppId do jogo (env SteamGameId/SteamAppId do processo) ou 0."""
+    try:
+        with open(f'/proc/{pid}/environ', 'rb') as f:
+            env = f.read().split(b'\0')
+    except OSError:
+        return 0
+    for item in env:
+        for chave in (b'SteamGameId=', b'SteamAppId='):
+            if item.startswith(chave):
+                try:
+                    v = int(item[len(chave):])
+                except ValueError:
+                    continue
+                if v > 0:
+                    return v
+    return 0
+
+
+def janela_ativa():
+    try:
+        return int(run('xdotool', 'getactivewindow').stdout.strip() or 0)
+    except Exception:
+        return 0
+
+
+def jogo_e_bp(js):
+    jogo = bp = None
+    for wid, pid, titulo in js:
+        if titulo == BP_TITULO:
+            bp = wid
+        elif pid and app_id(pid):
+            jogo = (wid, titulo)
+    return jogo, bp
+
+
+def tela_preta(wid):
+    """Fracao de pixels quase pretos da janela (reduzida para 64x36)."""
+    r = run('import', '-silent', '-window', str(wid), '-resize', '64x36!',
+            '-colorspace', 'Gray', '-depth', '8', 'gray:-', timeout=10)
+    dados = r.stdout
+    if r.returncode != 0 or not dados:
+        return 0.0
+    return sum(1 for b in dados if b < PRETO_LIMIAR) / len(dados)
+
+
+def vigia():
+    ultimo = 0.0
+    seguidas = 0  # 2 leituras seguidas: ignora tela preta passageira de carregamento
+    while True:
+        time.sleep(INTERVALO)
+        try:
+            js = janelas()
+            jogo, bp = jogo_e_bp(js)
+            if not jogo or not bp or janela_ativa() != bp:
+                seguidas = 0
+                continue
+            fracao = tela_preta(bp)
+            if fracao < PRETO_FRACAO:
+                seguidas = 0
+                continue  # Big Picture aberto de proposito (biblioteca etc.)
+            seguidas += 1
+            if seguidas < 2:
+                continue
+            seguidas = 0
+            run('xdotool', 'windowminimize', str(bp))
+            time.sleep(0.5)
+            run('xdotool', 'windowactivate', str(jogo[0]))
+            agora = time.time()
+            log(f'Big Picture cobrindo o jogo ({fracao:.0%} preto): '
+                f'jogo "{jogo[1]}" trazido para frente'
+                + (' (de novo em <30s)' if agora - ultimo < 30 else ''))
+            ultimo = agora
+            time.sleep(3)
+        except Exception as e:
+            log(f'vigia: erro {e!r}')
+            time.sleep(10)
+
+
+def janela_login():
+    for wid, pid, titulo in janelas():
+        if LOGIN_RE.match(titulo) and not app_id(pid):
+            return wid, titulo
+    return None
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = 'steam-host-helper'
+    sys_version = ''
+
+    def log_message(self, fmt, *args):
+        pass  # o painel consulta a cada 30s; nao poluir o log
+
+    def _ok_token(self):
+        recebido = self.headers.get('X-Token', '')
+        return bool(TOKEN) and hmac.compare_digest(recebido.encode(), TOKEN.encode())
+
+    def _responde(self, codigo, corpo=b'', tipo='application/json'):
+        self.send_response(codigo)
+        self.send_header('Content-Type', tipo)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def do_GET(self):
+        if not self._ok_token():
+            return self._responde(403, b'{"erro":"token"}')
+        if self.path == '/status':
+            js = janelas()
+            jogo, bp = jogo_e_bp(js)
+            login = janela_login()
+            corpo = {
+                'login': bool(login),
+                'login_titulo': login[1] if login else None,
+                'jogo': jogo[1] if jogo else None,
+                'bp_na_frente': bool(bp) and janela_ativa() == bp,
+            }
+            return self._responde(200, json.dumps(corpo).encode())
+        if self.path.startswith('/login.png'):
+            login = janela_login()
+            if not login:
+                return self._responde(404, b'{"erro":"sem login pendente"}')
+            r = run('import', '-silent', '-window', str(login[0]), 'png:-', timeout=10)
+            if r.returncode != 0 or not r.stdout:
+                return self._responde(500, b'{"erro":"captura"}')
+            return self._responde(200, r.stdout, 'image/png')
+        return self._responde(404, b'{"erro":"rota"}')
+
+
+def main():
+    threading.Thread(target=vigia, daemon=True).start()
+    log('vigia do Big Picture ativo')
+    if not TOKEN:
+        log('STEAM_HELPER_TOKEN vazio: HTTP (QR de login) desligado')
+        while True:
+            time.sleep(3600)
+    srv = http.server.ThreadingHTTPServer((BIND, PORT), Handler)
+    log(f'HTTP em {BIND}:{PORT} (status e QR de login, com token)')
+    srv.serve_forever()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

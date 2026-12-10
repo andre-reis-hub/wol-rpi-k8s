@@ -14,3 +14,5 @@ configMapGenerator:
   - name: steam-host-gpu
     files:
       - 75-steam-host-gpu.sh
+      # vigia do Big Picture + QR de login (servido so na LAN, com token)
+      - steam-host-helper.py

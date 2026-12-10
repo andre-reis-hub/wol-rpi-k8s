@@ -106,6 +106,16 @@ spec:
               value: "egl"
             - name: NVIDIA_DRIVER_CAPABILITIES
               value: "all"
+            # steam-host-helper: status/QR de login para o painel do RPi.
+            # So no IP da LAN e com token; o painel tem o mesmo token no .env.
+            - name: STEAM_HELPER_PORT
+              value: "8084"
+            - name: STEAM_HELPER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: steam-host-secrets
+                  key: HELPER_TOKEN
+                  optional: true
           readinessProbe:
             tcpSocket:
               port: 8083

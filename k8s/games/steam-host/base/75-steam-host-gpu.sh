@@ -125,6 +125,25 @@ EOS
 chmod 0755 /usr/local/bin/steam-vgl
 log "steam-vgl instalado (launch option: steam-vgl %command%)"
 
+# ---- 2b. steam-host-helper (vigia do Big Picture + QR de login p/ o painel) ----
+# Ver o proprio steam-host-helper.py. Roda como o usuario da Steam (nao root).
+cat > /etc/supervisor.d/steam-host-helper.ini <<'EOS'
+[program:steam-host-helper]
+priority=60
+autostart=true
+autorestart=true
+startretries=50
+user=%(ENV_USER)s
+directory=/home/%(ENV_USER)s
+command=/usr/bin/python3 /opt/steam-host/steam-host-helper.py
+environment=HOME="/home/%(ENV_USER)s",USER="%(ENV_USER)s",DISPLAY="%(ENV_DISPLAY)s"
+stopsignal=TERM
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+redirect_stderr=true
+EOS
+log "steam-host-helper: supervisor configurado (porta ${STEAM_HELPER_PORT:-8084}, token $([ -n "${STEAM_HELPER_TOKEN:-}" ] && echo definido || echo AUSENTE: QR desligado))"
+
 # ---- 3. Sunshine: x11 + nvenc ----
 SC="${USER_HOME:?}/.config/sunshine/sunshine.conf"
 mkdir -p "$(dirname "${SC}")"
