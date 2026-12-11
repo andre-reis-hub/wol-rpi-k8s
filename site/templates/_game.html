@@ -48,7 +48,9 @@
 {% endif %}
 
 {% elif ligado %}
-{% if g.tipo == 'stream' and helper and helper.login %}
+{% if g.tipo == 'stream' and helper and helper.steam == false %}
+<p><strong class="status-waking">● Ligado, abrindo a Steam...</strong></p>
+{% elif g.tipo == 'stream' and helper and helper.login %}
 <p><strong class="status-waking">● Ligado, falta o login da Steam</strong></p>
 {% elif g.tipo == 'stream' %}
 <p><strong class="status-online">● Pronto pra jogar</strong></p>
@@ -97,7 +99,10 @@
 {% if g.tipo == 'stream' %}
 {# ---- Steam em streaming: Steam Link (relay da Valve) funciona de qualquer
      rede, sem VPN e sem porta no roteador. Moonlight fica so como avancado. ---- #}
-{% if helper and helper.login %}
+{% if helper and helper.steam == false %}
+<p style="font-size: 0.9rem;">⏳ A Steam está abrindo ou se atualizando. Num host novo, na primeira vez,
+    ela é baixada inteira (alguns minutos).</p>
+{% elif helper and helper.login %}
 {# ---- Steam deste host sem conta logada: QR (so admin; a imagem e so a janela de login) ---- #}
 <p style="font-size: 0.95rem; margin-bottom: 0.4rem;"><strong>🔑 A Steam deste host precisa de login.</strong></p>
 {% if is_admin %}
