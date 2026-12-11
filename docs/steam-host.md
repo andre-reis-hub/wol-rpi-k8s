@@ -269,7 +269,11 @@ cria o programa no supervisor (usuario `default`, log no `kubectl logs`).
   Acontece quando o Steam Link conecta (ou abre o atalho do jogo) com o jogo ja aberto.
 - **HTTP** em `192.168.15.14:8084` (so o IP da LAN), header `X-Token` =
   `HELPER_TOKEN` do Secret (sem token o HTTP nem sobe):
-  - `/status`: `{"login", "jogo", "bp_na_frente"}`
+  - `/status`: `{"steam", "login", "login_titulo", "jogo", "bp_na_frente"}`.
+    `steam` = processo `steamwebhelper` de pe; `false` = Steam ainda baixando ou
+    atualizando (o card mostra "abrindo a Steam" em vez de "pronto").
+    Janela de login (conferido em 2026-12-10): titulo `Sign in to Steam`, 799x502,
+    com o QR a direita.
   - `/login.png`: captura **so da janela de login da Steam**; 404 se nao ha login
     pendente (a tela da sessao logada nunca sai por aqui).
 - Painel: card mostra "Aberto agora: <jogo>"; com login pendente mostra o QR (so
@@ -286,6 +290,12 @@ sudo antes do primeiro start: PV `local` nao cria). Secret criado a mao igual ao
 01 (`SUNSHINE_PASS`, `USER_PASSWORD`, `VNC_PASS`, `HELPER_TOKEN`). Application
 `k8s/argocd-apps/steam-host-02-app.yaml` aplicada com `kubectl apply`.
 RBAC do painel em `k8s/rbac/rbac.yaml`.
+
+Primeiro start com PVC vazio: o `/usr/games/steam` do Debian pergunta
+"Install / Cancel" (`zenity --default-cancel`: um Enter **cancela** e a Steam
+fecha). O `75-steam-host-gpu.sh` poe um `zenity` em `/usr/local/bin` que responde
+"Install" so para essa pergunta. No 02 a instalacao levou ~5 min (3,1 GB em
+`~/.steam`) e parou na janela de login com o QR.
 
 **Um host Steam ligado por vez**, garantido pelo painel (`outro_stream_ligado`):
 o card do outro mostra "🔒 <nome> está ligado". Nova instancia = nova pasta em
@@ -348,3 +358,14 @@ recuperar outra conta para o servidor.
 
 Pendente: resolver o Big Picture por cima (trazer o jogo para frente sozinho, ou
 nao abrir o jogo no boot e dar Play pelo Big Picture); teste com amigos (RPT).
+
+
+### 2026-12-10 (steam-host-02, host novo)
+
+| Item | Resultado |
+|---|---|
+| Primeiro start do 02 (PVC vazio) | parou na pergunta "Install / Cancel" do instalador Debian; Enter = Cancel e a Steam fechou. Corrigido com o `zenity` que responde sozinho |
+| Segundo start (com a correcao) | instalou sozinho, ~5 min ate a janela `Sign in to Steam` |
+| `/status` e `/login.png` do helper, chamados do RPi com o token | ok; captura so da janela de login, com o QR. Sem token: 403 |
+
+Pendente: login de verdade pelo QR (conta 2 do André) e teste com amigos (RPT).
