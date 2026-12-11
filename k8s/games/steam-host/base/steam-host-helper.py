@@ -146,6 +146,21 @@ def vigia():
             time.sleep(10)
 
 
+def steam_aberta():
+    """Cliente Steam de pe: o steamwebhelper desenha a janela de login e a
+    principal. Sem ele a Steam ainda esta baixando/atualizando (host novo)."""
+    for p in os.listdir('/proc'):
+        if not p.isdigit():
+            continue
+        try:
+            with open(f'/proc/{p}/comm') as f:
+                if f.read().strip() == 'steamwebhelper':
+                    return True
+        except OSError:
+            continue
+    return False
+
+
 def janela_login():
     for wid, pid, titulo in janelas():
         if LOGIN_RE.match(titulo) and not app_id(pid):
@@ -180,6 +195,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             jogo, bp = jogo_e_bp(js)
             login = janela_login()
             corpo = {
+                'steam': steam_aberta(),
                 'login': bool(login),
                 'login_titulo': login[1] if login else None,
                 'jogo': jogo[1] if jogo else None,

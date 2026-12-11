@@ -125,6 +125,24 @@ EOS
 chmod 0755 /usr/local/bin/steam-vgl
 log "steam-vgl instalado (launch option: steam-vgl %command%)"
 
+# ---- 2a. Primeira instalacao da Steam (PVC vazio, ex.: host novo) ----
+# O /usr/games/steam do Debian pergunta "Install / Cancel" com
+# zenity --default-cancel. Sem ninguem no desktop a Steam nunca instala (e um
+# Enter cancela). Este zenity (vem antes de /usr/bin no PATH) responde
+# "Install" SO para essa pergunta; o resto vai para o zenity de verdade.
+cat > /usr/local/bin/zenity <<'EOS'
+#!/bin/sh
+for a in "$@"; do
+  if [ "$a" = "--title=Steam installer" ]; then
+    echo "steam-host: instalacao da Steam confirmada automaticamente" >&2
+    exit 0
+  fi
+done
+exec /usr/bin/zenity "$@"
+EOS
+chmod 0755 /usr/local/bin/zenity
+log "zenity: pergunta de instalacao da Steam respondida automaticamente"
+
 # ---- 2b. steam-host-helper (vigia do Big Picture + QR de login p/ o painel) ----
 # Ver o proprio steam-host-helper.py. Roda como o usuario da Steam (nao root).
 cat > /etc/supervisor.d/steam-host-helper.ini <<'EOS'
