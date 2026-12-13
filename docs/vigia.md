@@ -34,10 +34,18 @@ A regra é: **desliga SE nenhum sinal de uso estiver ativo, por 20min contínuos
 
 Sinais de uso (qualquer um = "em uso", zera o contador de ócio):
 - **jogadores online** — `sum(game_players_online)` via Prometheus
-- **alguém logado** — `who` (sessões SSH no i9)
+- **alguém num terminal** — `who` (SSH com terminal, console). Um terminal SSH (`pts/N`) só conta se alguém
+  digitou nos últimos `IDLE_MINUTES` **ou** se roda algo além do shell nele (comando longo, `tmux`, `watch`): um
+  shell esquecido, parado e sem nada rodando, não segura o i9 ligado. O log mostra esses como
+  `ssh parada sem contar: pts/0:79min`. Console e tela gráfica contam sempre.
+- **comando SSH rodando** — `ssh i9 'comando'`, `scp`, `rsync` (processo `sshd: <usuário>@notty`). Não aparecem no
+  `who`; é assim que o Claude Code trabalha no i9 (ex.: um teste de 10 min).
 - **job k8s ativo** — algum Job rodando (ex: backup)
+- **build do kpack rodando** — pod com o label `kpack.io/build` em `Running` (builds dos convidados do launchpad e
+  do `kpack-builds`): são pods, não Jobs. Um build preso (`Pending`, ex. `ImagePullBackOff`) não conta.
 - **detecção cega (falha-segura)** — se `game_detection_ok` de algum jogo é 0,
-  ou o Prometheus está inacessível, assume **OCUPADO** (não confia no zero)
+  ou o Prometheus está inacessível, assume **OCUPADO** (não confia no zero).
+  O mesmo vale para o `kubectl`: se ele falhar, `jobs`/`builds` viram `ERR` e o vigia assume **OCUPADO**.
 
 Regras extras:
 - **Carência pós-boot: 15min** — não avalia nos primeiros 15min de uptime.
@@ -60,6 +68,24 @@ O vigia lê jogadores **através do game-exporter**. Se o exporter estiver desli
 NÃO existe botão de desligar o exporter no painel (foi removido de propósito).
 
 ---
+
+## Calibração (2026-12-13)
+
+Sete dias de festim (journal do i9): 109 "DESLIGARIA", 295 "EM USO: ssh", 198 "OCIOSO". Em 2026-12-13 o vigia contou
+ócio de 13:24 a 14:28 **enquanto o Claude Code aplicava a fatia 3 do launchpad no i9** (13:31–13:36, comandos por SSH
+sem terminal) e teria desligado às 13:44. Por isso entraram os sinais "comando SSH rodando" e "build do kpack". Do
+outro lado, uma sessão SSH esquecida (aberta às 14:28, parada desde então) segurava "EM USO" para sempre: por isso o
+terminal parado deixou de contar. Testado no i9 com uma cópia (`DRY_RUN=true`, tag `vigia-teste`):
+
+| caso | resultado |
+| --- | --- |
+| nada rodando; terminal do André parado há 79 min, só o shell | `OCIOSO` (`ssh parada sem contar: pts/0:79min`) |
+| `ssh i9 'sleep 30'` rodando | `EM USO: ssh-comando=1` |
+| pod com `kpack.io/build` em `Running` | `EM USO: builds=1` |
+| terminal `ssh -tt` aberto agora | `EM USO: ssh=1` |
+| `kubectl` quebrado (`KUBECONFIG` inexistente) | `EM USO: prometheus-inacessível(falha-segura) kubectl-falhou(falha-segura)` |
+
+Segue em festim: a contagem dos "dias de pontaria boa" recomeça com estes sinais.
 
 ## BALA DE VERDADE — como promover (quando a pontaria estiver boa)
 
@@ -88,7 +114,9 @@ Depois que o scale provar que funciona, libera o `poweroff`:
    DRY_RUN="${DRY_RUN:-false}"
    ```
 
-2. **O sudoers cirúrgico** — o vigia roda como você, mas `poweroff` precisa de root.
+2. **O sudoers cirúrgico** — *só se* o `vigia.service` passar a rodar como você (`User=`). Hoje ele **não tem
+   `User=`: roda como root**, e o `sudo /usr/sbin/poweroff` funciona sem regra nenhuma (conferido em 2026-12-13).
+   Se um dia rodar como usuário, `poweroff` precisa de root.
    Adicione uma regra que permite SÓ o poweroff sem senha (nada mais). No i9:
    ```bash
    echo 'andre-reis ALL=(root) NOPASSWD: /usr/sbin/poweroff' | sudo tee /etc/sudoers.d/vigia
@@ -128,6 +156,7 @@ novo = expor a métrica + somar ela no `vigia.sh`. O vigia em si quase não muda
 | `IDLE_MINUTES` | 20 | ócio contínuo pra desligar |
 | `BOOT_GRACE_MINUTES` | 15 | carência pós-boot |
 | `DRY_RUN` | true | **festim** — nunca mude sem calibrar |
+| `LOG_TAG` | vigia | tag no journal (teste com outra: `LOG_TAG=vigia-teste`) |
 | `EXPORTER_NS` | monitoring | namespace do game-exporter |
 | `PROM_URL` | prometheus-operated.monitoring.svc:9090 | Prometheus interno |
 
