@@ -6,12 +6,24 @@
 #
 # Grafana: o Service ao vivo e NodePort 32593 (mudado a mao em algum momento; os
 # iframes do painel do RPi dependem dele). Sem isto o upgrade volta para ClusterIP.
-# As variaveis GF_* (allow_embedding, anonimo...) do Deployment tambem foram postas
-# a mao; o upgrade as preserva (nao estao no chart), mas ainda nao estao aqui.
+# As variaveis GF_* abaixo tambem tinham sido postas a mao no Deployment (sem elas
+# os iframes do painel do RPi param: embedding + anonimo Viewer + cookie
+# SameSite=None/Secure pelo tunel HTTPS). Versionadas em 2026-12-14 com os
+# valores ao vivo (conferido com kubectl diff: mesmos nomes e valores). O chart
+# as escreve em ordem alfabetica e a mao estavam em outra ordem: o PROXIMO helm
+# upgrade reordena o env e reinicia o Grafana uma vez (so isso).
 grafana:
   service:
     type: NodePort
     nodePort: 32593
+  env:
+    GF_SECURITY_ALLOW_EMBEDDING: "true"
+    GF_AUTH_ANONYMOUS_ENABLED: "true"
+    GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    GF_AUTH_DISABLE_LOGIN_FORM: "false"
+    GF_SECURITY_COOKIE_SAMESITE: none
+    GF_SECURITY_COOKIE_SECURE: "true"
+    GF_SERVER_ROOT_URL: https://grafana.areis-solution.com
 
 # node-exporter: textfile collector (metricas de GPU do i9, docs/gpu-metricas.md).
 # O node-exporter ja monta o / do host em /host/root;

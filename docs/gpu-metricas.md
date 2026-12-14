@@ -130,8 +130,9 @@ helm template monitoring kube-prometheus-stack-86.2.2.tgz -n monitoring \
 Achado em 2026-12-14: o Service do Grafana ao vivo e `NodePort 32593` (mudado a
 mao; os iframes do painel dependem dele) e um upgrade sem isso o voltaria a
 `ClusterIP`. Ficou fixado no `values-i9-extra.yml`. As variaveis `GF_*` de
-embedding/anonimo do Deployment do Grafana tambem foram postas a mao; o upgrade
-as preservou, mas ainda nao estao versionadas.
+embedding/anonimo do Deployment do Grafana tambem tinham sido postas a mao (o
+upgrade as preservou); versionadas no mesmo arquivo. Por causa da ordem delas,
+o proximo `helm upgrade` reinicia o Grafana uma vez.
 
 Resultado do upgrade (revisao 2): `kubectl diff` so com o argumento novo no
 DaemonSet do node-exporter; so ele reiniciou (Prometheus, Grafana e

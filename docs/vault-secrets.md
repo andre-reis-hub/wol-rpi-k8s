@@ -8,7 +8,7 @@ senha no Git. Assim o ArgoCD pode sincronizar sem apagar a senha.
 
 ```
 Vault (KV v2 em wol/)
-   └── wol/abiotic-factor { server-password: tico }
+   └── wol/abiotic-factor { server-password: <senha> }
           │
           │ (policy: permite ler) + (role: liga ServiceAccount->policy)
           ▼

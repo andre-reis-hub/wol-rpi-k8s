@@ -6,12 +6,17 @@ metadata:
   labels:
     grafana_dashboard: "1"
 data:
+  # ids FIXOS: o painel do RPi embute panel 1 (custo 24/7) e 5 (comparativo).
+  # Horas ligado = minutos com up do node-exporter, agregado (max) e em subquery
+  # de 1 min: nao depende do intervalo de scrape (30 s; o "/ 60" antigo contava
+  # o dobro) nem do nome do pod (recriar o node-exporter partia em 2 series).
   finops.json: |
     {
       "annotations": { "list": [] },
       "editable": true,
       "panels": [
         {
+          "id": 1,
           "title": "💰 Custo 24/7 (R$/mês estimado)",
           "type": "stat",
           "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
@@ -22,70 +27,81 @@ data:
           "options": { "colorMode": "background", "graphMode": "none" }
         },
         {
+          "id": 2,
           "title": "💚 Custo REAL (R$ últimos 30d)",
+          "description": "Minutos com o i9 ligado (up do node-exporter, 1 ponto por minuto, todos os pods juntos). O Prometheus guarda 10 dias: na pratica sao os ultimos 10 dias, nao 30.",
           "type": "stat",
           "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [{
-            "expr": "(sum_over_time(up{job=\"node-exporter\"}[30d]) / 60) * (350 * 0.95 / 1000)",
+            "expr": "(sum_over_time((max(up{job=\"node-exporter\"}))[30d:1m]) / 60) * (350 * 0.95 / 1000)",
             "refId": "A" }],
           "fieldConfig": { "defaults": { "unit": "currencyBRL", "decimals": 2,
             "color": { "mode": "fixed", "fixedColor": "green" } } },
           "options": { "colorMode": "background", "graphMode": "none" }
         },
         {
+          "id": 3,
           "title": "🎉 Economia com WoL (R$/30d)",
+          "description": "Minutos com o i9 ligado (up do node-exporter, 1 ponto por minuto, todos os pods juntos). O Prometheus guarda 10 dias: na pratica sao os ultimos 10 dias, nao 30.",
           "type": "stat",
           "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [{
-            "expr": "((350 * 0.95 / 1000) * 720) - ((sum_over_time(up{job=\"node-exporter\"}[30d]) / 60) * (350 * 0.95 / 1000))",
+            "expr": "((350 * 0.95 / 1000) * 720) - ((sum_over_time((max(up{job=\"node-exporter\"}))[30d:1m]) / 60) * (350 * 0.95 / 1000))",
             "refId": "A" }],
           "fieldConfig": { "defaults": { "unit": "currencyBRL", "decimals": 2,
             "color": { "mode": "fixed", "fixedColor": "blue" } } },
           "options": { "colorMode": "background", "graphMode": "none" }
         },
         {
+          "id": 4,
           "title": "⏱️ Horas ligado (30d)",
+          "description": "Minutos com o i9 ligado (up do node-exporter, 1 ponto por minuto, todos os pods juntos). O Prometheus guarda 10 dias: na pratica sao os ultimos 10 dias, nao 30.",
           "type": "stat",
           "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
-          "targets": [{ "expr": "sum_over_time(up{job=\"node-exporter\"}[30d]) / 60", "refId": "A" }],
+          "targets": [{ "expr": "sum_over_time((max(up{job=\"node-exporter\"}))[30d:1m]) / 60", "refId": "A" }],
           "fieldConfig": { "defaults": { "unit": "h", "decimals": 0 } },
           "options": { "colorMode": "value", "graphMode": "area" }
         },
         {
+          "id": 5,
           "title": "📊 Comparativo de custo (24/7 vs Real)",
+          "description": "Minutos com o i9 ligado (up do node-exporter, 1 ponto por minuto, todos os pods juntos). O Prometheus guarda 10 dias: na pratica sao os ultimos 10 dias, nao 30.",
           "type": "bargauge",
           "gridPos": { "h": 6, "w": 12, "x": 0, "y": 5 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [
             { "expr": "(350 * 0.95 / 1000) * 720", "legendFormat": "Se 24/7", "refId": "A" },
-            { "expr": "(sum_over_time(up{job=\"node-exporter\"}[30d]) / 60) * (350 * 0.95 / 1000)", "legendFormat": "Real (30d)", "refId": "B" }
+            { "expr": "(sum_over_time((max(up{job=\"node-exporter\"}))[30d:1m]) / 60) * (350 * 0.95 / 1000)", "legendFormat": "Real (30d)", "refId": "B" }
           ],
           "fieldConfig": { "defaults": { "unit": "currencyBRL", "decimals": 2 } },
           "options": { "orientation": "horizontal", "displayMode": "gradient" }
         },
         {
+          "id": 6,
           "title": "🧠 RAM por jogo (GB)",
           "type": "timeseries",
           "gridPos": { "h": 6, "w": 12, "x": 12, "y": 5 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [{
-            "expr": "sum by (namespace) (container_memory_working_set_bytes{namespace=~\"palworld|abiotic-factor|valheim\", container!=\"\"}) / 1024/1024/1024",
+            "expr": "sum by (namespace) (container_memory_working_set_bytes{namespace=~\"palworld|abiotic-factor|valheim|enshrouded|steam-host-.*\", container!=\"\"}) / 1024/1024/1024",
             "legendFormat": "{{namespace}}", "refId": "A" }],
           "fieldConfig": { "defaults": { "unit": "decgbytes" } }
         },
         {
+          "id": 7,
           "title": "⚙️ CPU por jogo (cores)",
           "type": "timeseries",
           "gridPos": { "h": 6, "w": 12, "x": 0, "y": 11 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [{
-            "expr": "sum by (namespace) (rate(container_cpu_usage_seconds_total{namespace=~\"palworld|abiotic-factor|valheim\", container!=\"\"}[5m]))",
+            "expr": "sum by (namespace) (rate(container_cpu_usage_seconds_total{namespace=~\"palworld|abiotic-factor|valheim|enshrouded|steam-host-.*\", container!=\"\"}[5m]))",
             "legendFormat": "{{namespace}}", "refId": "A" }]
         },
         {
+          "id": 8,
           "title": "💾 Disco por jogo (GB)",
           "type": "bargauge",
           "gridPos": { "h": 6, "w": 12, "x": 12, "y": 11 },
