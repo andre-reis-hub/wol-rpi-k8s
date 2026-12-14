@@ -20,6 +20,10 @@
 #                   Game: <nome> (<appid>)
 #   [sunshine]    ~/.cache/log/sunshine.log (Moonlight; caminho opcional)
 #   [appmanifest] <appid> "<nome>"   nome do jogo, lido do appmanifest quando ele abre
+#   [conta]       "<PersonaName>"    conta Steam logada no host (config/loginusers.vdf;
+#                                    so o nome publico, nunca login nem SteamID). O
+#                                    Steam Link so loga o aparelho; quem le usa este
+#                                    nome para a sessao do dono do host.
 #
 # Comeca do fim de cada arquivo (tail -n 0): nada de reenviar eventos antigos a
 # cada reinicio do pod. Arquivo que ainda nao existe (host novo) nao e erro: o
@@ -58,7 +62,40 @@ segue() {  # $1=origem  $2=arquivo  $3=regex (ERE do awk) das linhas de evento
   done
 }
 
+conta_atual() {  # PersonaName da conta logada: a com MostRecent=1 ou, sem ela, a de timestamp maior
+  awk -F'"' '
+    NF < 4 && /[{]/ { d++ }
+    NF >= 4 {
+      k = tolower($2)
+      if (k == "personaname") p = $4
+      else if (k == "mostrecent") m = $4
+      else if (k == "timestamp") t = $4
+    }
+    NF < 4 && /[}]/ {
+      if (d == 2) {
+        s = (m == "1") * 1e12 + t
+        if (p != "" && (n == "" || s > melhor)) { melhor = s; n = p }
+        p = ""; m = ""; t = ""
+      }
+      d--
+    }
+    END { print n }' "$H/.steam/steam/config/loginusers.vdf" 2>/dev/null
+}
+
+vigia_conta() {  # repete [conta] no inicio e quando a conta muda (login com QR, troca de conta)
+  ultima=""
+  while :; do
+    c=$(conta_atual)
+    if [ -n "$c" ] && [ "$c" != "$ultima" ]; then
+      echo "[conta] \"$c\""
+      ultima=$c
+    fi
+    sleep 30
+  done
+}
+
 echo "[steam-log] iniciado: pod novo, estado de jogo e jogadores zerado"
+vigia_conta &
 
 # Sem barra invertida nos regex: o awk -v interpreta escapes (\( vira grupo).
 # Literais com classe: [(] [)] []].
