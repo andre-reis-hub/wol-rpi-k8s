@@ -61,7 +61,7 @@
                 <a href="{{ grafana_base }}/d/finops-homelab" target="_blank" rel="noopener">
                     Ver dashboard FinOps completo →</a>
             </p>
-            <h4>🖥️ Recursos — CPU & RAM</h4>
+            <h4>🖥️ Recursos — CPU, RAM & GPU</h4>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
                 <iframe
                     src="{{ grafana_base }}/d-solo/recursos-homelab/recursos?orgId=1&from=now-6h&to=now&var-DS_PROM=prometheus&panelId=panel-1&theme=dark&refresh=30s"
@@ -70,6 +70,21 @@
                 <iframe
                     src="{{ grafana_base }}/d-solo/recursos-homelab/recursos?orgId=1&from=now-6h&to=now&var-DS_PROM=prometheus&panelId=panel-2&theme=dark&refresh=30s"
                     width="49%" height="180" frameborder="0" loading="lazy"
+                    style="border-radius: 8px; min-width: 150px; flex: 1;"></iframe>
+            </div>
+            {# GPU (docs/gpu-metricas.md): uso, VRAM e o indicador "1660 no barramento" #}
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;">
+                <iframe
+                    src="{{ grafana_base }}/d-solo/recursos-homelab/recursos?orgId=1&from=now-6h&to=now&var-DS_PROM=prometheus&panelId=panel-8&theme=dark&refresh=30s"
+                    width="32%" height="180" frameborder="0" loading="lazy"
+                    style="border-radius: 8px; min-width: 150px; flex: 1;"></iframe>
+                <iframe
+                    src="{{ grafana_base }}/d-solo/recursos-homelab/recursos?orgId=1&from=now-6h&to=now&var-DS_PROM=prometheus&panelId=panel-10&theme=dark&refresh=30s"
+                    width="32%" height="180" frameborder="0" loading="lazy"
+                    style="border-radius: 8px; min-width: 150px; flex: 1;"></iframe>
+                <iframe
+                    src="{{ grafana_base }}/d-solo/recursos-homelab/recursos?orgId=1&from=now-6h&to=now&var-DS_PROM=prometheus&panelId=panel-9&theme=dark&refresh=30s"
+                    width="32%" height="180" frameborder="0" loading="lazy"
                     style="border-radius: 8px; min-width: 150px; flex: 1;"></iframe>
             </div>
             <iframe

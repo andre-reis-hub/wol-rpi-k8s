@@ -6,12 +6,18 @@ metadata:
   labels:
     grafana_dashboard: "1"
 data:
+  # ids FIXOS: o painel do RPi embute panel-1, panel-2, panel-5, panel-6 e os de GPU
+  # (panel-8, panel-9, panel-10) por iframe (site/templates/dashboard.html).
+  # Painel novo = id novo; nunca reaproveitar nem renumerar.
+  # GPU: metricas gpu_* do textfile do node-exporter (docs/gpu-metricas.md). O
+  # "and on() (...mtime...)" esconde o valor se o coletor parou (arquivo velho).
   recursos.json: |
     {
       "annotations": { "list": [] },
       "editable": true,
       "panels": [
         {
+          "id": 1,
           "title": "🖥️ CPU do i9 (uso %)",
           "type": "gauge",
           "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
@@ -26,6 +32,7 @@ data:
               { "color": "red", "value": 90 } ] } } }
         },
         {
+          "id": 2,
           "title": "🧠 RAM do i9 (uso %)",
           "type": "gauge",
           "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
@@ -40,9 +47,46 @@ data:
               { "color": "red", "value": 90 } ] } } }
         },
         {
+          "id": 8,
+          "title": "🎮 GPU GTX 1660 (uso %)",
+          "type": "gauge",
+          "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
+          "targets": [{
+            "expr": "max(gpu_utilization_percent{gpu=\"nvidia\"}) and on() (time() - max(node_textfile_mtime_seconds{file=~\".*gpu.prom\"}) < 90)",
+            "refId": "A" }],
+          "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100,
+            "noValue": "sem dados",
+            "thresholds": { "steps": [
+              { "color": "green", "value": 0 },
+              { "color": "yellow", "value": 70 },
+              { "color": "red", "value": 90 } ] } } }
+        },
+        {
+          "id": 9,
+          "title": "🔌 1660 no barramento",
+          "description": "setpci le o vendor da GPU a cada 15 s. Vermelho = caiu do barramento (Xid 79): so volta com reboot. Cinza = coletor gpu-metricas parado no i9.",
+          "type": "stat",
+          "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
+          "targets": [{
+            "expr": "max(gpu_present{gpu=\"nvidia\"}) and on() (time() - max(node_textfile_mtime_seconds{file=~\".*gpu.prom\"}) < 90)",
+            "refId": "A" }],
+          "fieldConfig": { "defaults": {
+            "noValue": "sem dados (coletor parado?)",
+            "color": { "mode": "thresholds" },
+            "thresholds": { "steps": [ { "color": "#808080", "value": null } ] },
+            "mappings": [ { "type": "value", "options": {
+              "1": { "text": "✅ no barramento", "color": "green" },
+              "0": { "text": "❌ CAIU (Xid 79)", "color": "red" } } } ] } },
+          "options": { "colorMode": "background", "graphMode": "none", "textMode": "value",
+            "reduceOptions": { "calcs": ["lastNotNull"] } }
+        },
+        {
+          "id": 3,
           "title": "🧠 RAM total usada / disponível (i9)",
           "type": "stat",
-          "gridPos": { "h": 6, "w": 12, "x": 12, "y": 0 },
+          "gridPos": { "h": 6, "w": 12, "x": 0, "y": 6 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [
             { "expr": "(node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)", "legendFormat": "Usada", "refId": "A" },
@@ -52,46 +96,174 @@ data:
           "options": { "colorMode": "value", "graphMode": "area" }
         },
         {
-          "title": "🎮 RAM por jogo (histórico)",
-          "type": "timeseries",
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+          "id": 10,
+          "title": "🎮 VRAM da GPU (uso %)",
+          "type": "gauge",
+          "gridPos": { "h": 6, "w": 6, "x": 12, "y": 6 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [{
-            "expr": "sum by (namespace) (container_memory_working_set_bytes{namespace=~\"palworld|abiotic-factor|valheim\", container!=\"\"})",
+            "expr": "(max(gpu_memory_used_bytes{gpu=\"nvidia\"}) / max(gpu_memory_total_bytes{gpu=\"nvidia\"}) * 100) and on() (time() - max(node_textfile_mtime_seconds{file=~\".*gpu.prom\"}) < 90)",
+            "refId": "A" }],
+          "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100,
+            "noValue": "sem dados",
+            "thresholds": { "steps": [
+              { "color": "green", "value": 0 },
+              { "color": "yellow", "value": 75 },
+              { "color": "red", "value": 90 } ] } } }
+        },
+        {
+          "id": 11,
+          "title": "🌡️ GPU: temperatura e potência",
+          "type": "stat",
+          "gridPos": { "h": 6, "w": 6, "x": 18, "y": 6 },
+          "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
+          "targets": [
+            { "expr": "max(gpu_temperature_celsius{gpu=\"nvidia\"}) and on() (time() - max(node_textfile_mtime_seconds{file=~\".*gpu.prom\"}) < 90)", "legendFormat": "Temperatura", "refId": "A" },
+            { "expr": "max(gpu_power_watts{gpu=\"nvidia\"}) and on() (time() - max(node_textfile_mtime_seconds{file=~\".*gpu.prom\"}) < 90)", "legendFormat": "Potência", "refId": "B" }
+          ],
+          "fieldConfig": {
+            "defaults": { "noValue": "sem dados" },
+            "overrides": [
+              { "matcher": { "id": "byFrameRefID", "options": "A" }, "properties": [
+                { "id": "unit", "value": "celsius" },
+                { "id": "thresholds", "value": { "mode": "absolute", "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "yellow", "value": 75 },
+                  { "color": "red", "value": 85 } ] } } ] },
+              { "matcher": { "id": "byFrameRefID", "options": "B" }, "properties": [
+                { "id": "unit", "value": "watt" },
+                { "id": "decimals", "value": 0 },
+                { "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } } ] }
+            ] },
+          "options": { "colorMode": "value", "graphMode": "area", "textMode": "value_and_name",
+            "reduceOptions": { "calcs": ["lastNotNull"] } }
+        },
+        {
+          "id": 4,
+          "title": "🎮 RAM por jogo (histórico)",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+          "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
+          "targets": [{
+            "expr": "sum by (namespace) (container_memory_working_set_bytes{namespace=~\"palworld|abiotic-factor|valheim|enshrouded|steam-host-.*\", container!=\"\"})",
             "legendFormat": "{{namespace}}", "refId": "A" }],
           "fieldConfig": { "defaults": { "unit": "bytes", "custom": { "fillOpacity": 15, "showPoints": "never" } } }
         },
         {
+          "id": 5,
           "title": "⚙️ CPU por jogo (cores, histórico)",
           "type": "timeseries",
-          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [{
-            "expr": "sum by (namespace) (rate(container_cpu_usage_seconds_total{namespace=~\"palworld|abiotic-factor|valheim\", container!=\"\"}[5m]))",
+            "expr": "sum by (namespace) (rate(container_cpu_usage_seconds_total{namespace=~\"palworld|abiotic-factor|valheim|enshrouded|steam-host-.*\", container!=\"\"}[5m]))",
             "legendFormat": "{{namespace}}", "refId": "A" }],
           "fieldConfig": { "defaults": { "unit": "none", "custom": { "fillOpacity": 15, "showPoints": "never" } } }
         },
         {
+          "id": 6,
           "title": "📊 RAM atual por jogo",
           "type": "bargauge",
-          "gridPos": { "h": 7, "w": 12, "x": 0, "y": 14 },
+          "gridPos": { "h": 7, "w": 12, "x": 0, "y": 20 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [{
-            "expr": "sum by (namespace) (container_memory_working_set_bytes{namespace=~\"palworld|abiotic-factor|valheim\", container!=\"\"})",
+            "expr": "sum by (namespace) (container_memory_working_set_bytes{namespace=~\"palworld|abiotic-factor|valheim|enshrouded|steam-host-.*\", container!=\"\"})",
             "legendFormat": "{{namespace}}", "refId": "A" }],
           "fieldConfig": { "defaults": { "unit": "bytes" } },
           "options": { "orientation": "horizontal", "displayMode": "gradient" }
         },
         {
+          "id": 7,
           "title": "🔌 Servidores ligados agora",
           "type": "stat",
-          "gridPos": { "h": 7, "w": 12, "x": 12, "y": 14 },
+          "gridPos": { "h": 7, "w": 12, "x": 12, "y": 20 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [{
-            "expr": "count(count by (namespace) (container_memory_working_set_bytes{namespace=~\"palworld|abiotic-factor|valheim\", container!=\"\"}))",
+            "expr": "count(count by (namespace) (container_memory_working_set_bytes{namespace=~\"palworld|abiotic-factor|valheim|enshrouded|steam-host-.*\", container!=\"\"}))",
             "refId": "A" }],
-          "fieldConfig": { "defaults": { "unit": "none", "color": { "mode": "fixed", "fixedColor": "green" } } },
+          "fieldConfig": { "defaults": { "unit": "none", "noValue": "0", "color": { "mode": "fixed", "fixedColor": "green" } } },
           "options": { "colorMode": "background", "graphMode": "none" }
+        },
+        {
+          "id": 12,
+          "title": "🎮 GPU: uso, NVENC e NVDEC (%, histórico)",
+          "description": "NVENC = codificador de vídeo, usado pelo streaming (Steam Link / Moonlight).",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 27 },
+          "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
+          "targets": [
+            { "expr": "max(gpu_utilization_percent{gpu=\"nvidia\"})", "legendFormat": "GPU", "refId": "A" },
+            { "expr": "max(gpu_memory_controller_utilization_percent{gpu=\"nvidia\"})", "legendFormat": "Controlador de memória", "refId": "B" },
+            { "expr": "max(gpu_encoder_utilization_percent{gpu=\"nvidia\"})", "legendFormat": "NVENC (streaming)", "refId": "C" },
+            { "expr": "max(gpu_decoder_utilization_percent{gpu=\"nvidia\"})", "legendFormat": "NVDEC", "refId": "D" }
+          ],
+          "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100,
+            "custom": { "fillOpacity": 10, "showPoints": "never" } } }
+        },
+        {
+          "id": 13,
+          "title": "🌡️ GPU: temperatura e potência (histórico)",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 27 },
+          "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
+          "targets": [
+            { "expr": "max(gpu_temperature_celsius{gpu=\"nvidia\"})", "legendFormat": "Temperatura", "refId": "A" },
+            { "expr": "max(gpu_power_watts{gpu=\"nvidia\"})", "legendFormat": "Potência", "refId": "B" }
+          ],
+          "fieldConfig": {
+            "defaults": { "custom": { "fillOpacity": 0, "showPoints": "never" } },
+            "overrides": [
+              { "matcher": { "id": "byFrameRefID", "options": "A" }, "properties": [
+                { "id": "unit", "value": "celsius" } ] },
+              { "matcher": { "id": "byFrameRefID", "options": "B" }, "properties": [
+                { "id": "unit", "value": "watt" },
+                { "id": "custom.axisPlacement", "value": "right" } ] }
+            ] }
+        },
+        {
+          "id": 14,
+          "title": "🧩 VRAM por consumidor (pod ou host)",
+          "description": "host = GDM/Xorg/gnome-shell do i9 (a 1660 e dividida com a tela). Pods aparecem pelo namespace (ex.: steam-host-01).",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 35 },
+          "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
+          "targets": [{
+            "expr": "sum by (consumidor) (gpu_process_memory_bytes{gpu=\"nvidia\"})",
+            "legendFormat": "{{consumidor}}", "refId": "A" }],
+          "fieldConfig": { "defaults": { "unit": "bytes",
+            "custom": { "fillOpacity": 40, "showPoints": "never", "stacking": { "mode": "normal" } } } }
+        },
+        {
+          "id": 15,
+          "title": "🧩 GPU por consumidor (%, aproximado)",
+          "description": "nvidia-smi pmon: na GeForce o % por processo so vem para alguns processos e amostras; tratar como indicativo. A VRAM por consumidor e confiavel.",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 35 },
+          "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
+          "targets": [
+            { "expr": "sum by (consumidor) (gpu_process_sm_percent{gpu=\"nvidia\"})", "legendFormat": "{{consumidor}} (GPU)", "refId": "A" },
+            { "expr": "sum by (consumidor) (gpu_process_encoder_percent{gpu=\"nvidia\"}) > 0", "legendFormat": "{{consumidor}} (NVENC)", "refId": "B" }
+          ],
+          "fieldConfig": { "defaults": { "unit": "percent", "min": 0,
+            "custom": { "fillOpacity": 10, "showPoints": "never" } } }
+        },
+        {
+          "id": 16,
+          "title": "🔌 1660 no barramento e nvidia-smi (histórico)",
+          "type": "state-timeline",
+          "gridPos": { "h": 5, "w": 24, "x": 0, "y": 43 },
+          "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
+          "targets": [
+            { "expr": "max(gpu_present{gpu=\"nvidia\"})", "legendFormat": "No barramento", "refId": "A" },
+            { "expr": "max(gpu_nvidia_smi_ok{gpu=\"nvidia\"})", "legendFormat": "nvidia-smi respondendo", "refId": "B" }
+          ],
+          "fieldConfig": { "defaults": {
+            "color": { "mode": "thresholds" },
+            "thresholds": { "steps": [ { "color": "#808080", "value": null } ] },
+            "mappings": [ { "type": "value", "options": {
+              "1": { "text": "sim", "color": "green" },
+              "0": { "text": "não", "color": "red" } } } ] } },
+          "options": { "showValue": "never", "mergeValues": true }
         }
       ],
       "schemaVersion": 39,
@@ -100,7 +272,7 @@ data:
         { "name": "DS_PROM", "type": "datasource", "query": "prometheus", "current": {} }
       ]},
       "time": { "from": "now-6h", "to": "now" },
-      "title": "Recursos — CPU e RAM (jogos + i9)",
+      "title": "Recursos — CPU, RAM e GPU (jogos + i9)",
       "uid": "recursos-homelab",
-      "version": 1
+      "version": 2
     }

@@ -1,0 +1,11 @@
+# Substitui o gpu-check.timer (o aviso GPU-DOWN continua, agora pelo gpu-metricas).
+[Unit]
+Description=Coleta metricas de GPU a cada 15 s
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

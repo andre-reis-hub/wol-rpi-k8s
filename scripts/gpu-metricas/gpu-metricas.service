@@ -1,0 +1,21 @@
+# Instalado por scripts/gpu-metricas/instalar.sh (docs/gpu-metricas.md).
+[Unit]
+Description=Metricas de GPU para o node-exporter (textfile) e aviso GPU-DOWN
+Documentation=https://github.com/andre-reis-hub/wol-rpi-k8s/blob/main/docs/gpu-metricas.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gpu-metricas
+TimeoutStartSec=40
+Nice=10
+# Um nvidia-smi travado (GPU caindo, estado D) nao morre nem com SIGKILL: nao
+# tentar matar o que sobrar. Ele fica com a trava em /run/gpu-metricas e os
+# runs seguintes nem chamam o nvidia-smi (nunca empilha processo preso).
+KillMode=process
+RuntimeDirectory=gpu-metricas
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/node_exporter/textfile_collector
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

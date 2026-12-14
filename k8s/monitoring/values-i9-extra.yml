@@ -1,0 +1,25 @@
+# kube-prometheus-stack no i9: valores alem dos de "helm get values" (que tem a
+# senha do Grafana e por isso nao vem pro Git). Usar SEMPRE com --reuse-values:
+#   helm upgrade monitoring prometheus-community/kube-prometheus-stack -n monitoring \
+#     --version 86.2.2 --reuse-values -f k8s/monitoring/values-i9-extra.yml
+# Antes de qualquer upgrade: renderizar e rodar kubectl diff (docs/gpu-metricas.md).
+#
+# Grafana: o Service ao vivo e NodePort 32593 (mudado a mao em algum momento; os
+# iframes do painel do RPi dependem dele). Sem isto o upgrade volta para ClusterIP.
+# As variaveis GF_* (allow_embedding, anonimo...) do Deployment tambem foram postas
+# a mao; o upgrade as preserva (nao estao no chart), mas ainda nao estao aqui.
+grafana:
+  service:
+    type: NodePort
+    nodePort: 32593
+
+# node-exporter: textfile collector (metricas de GPU do i9, docs/gpu-metricas.md).
+# O node-exporter ja monta o / do host em /host/root;
+# o coletor scripts/gpu-metricas/ grava em /var/lib/node_exporter/textfile_collector.
+# extraArgs SUBSTITUI a lista padrao do chart: os dois primeiros sao os padroes
+# do chart 86.2.2 (manter).
+prometheus-node-exporter:
+  extraArgs:
+    - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
+    - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|erofs)$
+    - --collector.textfile.directory=/host/root/var/lib/node_exporter/textfile_collector
