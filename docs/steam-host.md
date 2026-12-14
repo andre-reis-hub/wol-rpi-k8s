@@ -432,6 +432,37 @@ Limites para rodar duas **ao mesmo tempo** (nao feito):
    Solucao: dar a cada pod um IP proprio na LAN (Multus + macvlan) e tirar o
    hostNetwork. Ate la: uma instancia ligada por vez.
 
+### Plano para ligar os dois juntos (combinado em 2026-12-14, PENDENTE)
+
+Medido com o 01 sozinho (coletor de GPU, `docs/gpu-metricas.md`):
+
+| Situacao | GPU | VRAM | Potencia | NVENC |
+|---|---|---|---|---|
+| FMF aberto, ninguem conectado | 20-30 % em P8 (clock minimo) | ~480 MB (420 MB do pod) | 12 W | 0 sessoes |
+| Fart Together + Steam Link 1080p (celular) | 13 % em P2 | ~790 MB (705 MB do pod) | 43 W | 1 sessao, 2 % |
+
+A GPU nao e o gargalo para dois jogos leves. O que segura sao a contabilidade
+do device plugin, as portas do hostNetwork e o /dev/input compartilhado.
+Ocupado no host pelo 01 hoje: display `:55`, noVNC 8083, helper 8084, x11vnc
+5900, Sunshine 47984/47989/47990/48010 (+ UDP 47998-48000 no stream), Steam
+27036 tcp/udp e 57343.
+
+1. **Medir mais:** um jogo 3D e uma sessao de Remote Play Together (2 encodes)
+   no 01 sozinho.
+2. **Teste barato** (a trava do painel continua):
+   - device plugin com time-slicing `replicas: 2` (Application
+     `nvidia-device-plugin`; so o pod do plugin reinicia);
+   - overlay do 02 com display e portas proprias: `DISPLAY=:56`,
+     `PORT_NOVNC_WEB`, `STEAM_HELPER_PORT`, porta do x11vnc (ConfigMap
+     `steam-host-x11vnc`), base de portas do Sunshine (`port` no
+     `sunshine.conf`); painel e roteador apontando para as portas novas;
+   - ligar os dois, Steam Link em cada conta (em casa e pela internet) e
+     conferir se o controle de um nao aparece no jogo do outro.
+3. **Se as portas fixas da Steam** (27036, 57343; nao configuraveis) derrubarem
+   o streaming do segundo: Multus + macvlan (IP proprio por pod, sem
+   hostNetwork).
+4. So depois de passar: tirar a trava `outro_stream_ligado` do painel.
+
 ## Registro de testes
 
 ### 2026-12-03 (Fase 2, celular S25 FE no Wi-Fi de casa)
@@ -494,5 +525,6 @@ Pendente: login de verdade pelo QR (conta 2 do André) e teste com amigos (RPT).
 | Loki com o pod real | ok: stream `container="steam-logs"`, labels `namespace`, `instance`, `pod`; linhas `[steam-log]`, `[sunshine]`, `[console] Client version` |
 | Teste ao vivo (steam-host-01 ligado pelo `scale`, FMF abrindo sozinho) | ok: pod 2/2 em 21 s (o sidecar nao atrasa o Ready); `[appmanifest] 416600 "Full Metal Furies"` 26 s depois do `Client version`; exporter `steam_running_game{instance="steam-host-01",appid="416600",game="Full Metal Furies"} 1` e `game_server_up 1`, `game_players_online 0` |
 | Prometheus | o `instance` chegava como `exported_instance` (alvo sobrescrevia); corrigido com `honorLabels: true` no ServiceMonitor |
+| Jogadores ao vivo (Steam Link do celular) | ok: o celular aparece como host (`📱 <modelo do celular>`) no exporter; 3 reconexoes seguidas pareadas certo (1 jogador, nao 3); troca FMF -> Fart Together (jogo instalado depois, appmanifest achado) detectada. Mesmo caminho do painel conferido com o token da SA `panel-controller` + Loki NodePort. Convidado do Remote Play Together: ainda sem teste ao vivo |
 | GPU com o FMF aberto (sem stream) | 29 % de uso, ~500 MB de VRAM (318 MB do jogo), 12 W, P8; por consumidor: `steam-host-01` ~400 MB, host (Xorg + gnome-shell) 62 MB |
 
