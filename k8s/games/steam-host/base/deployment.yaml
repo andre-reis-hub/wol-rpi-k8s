@@ -146,6 +146,48 @@ spec:
               subPath: start-x11vnc.sh
             - name: gpu-init
               mountPath: /opt/steam-host
+        # Sidecar: a Steam e o Sunshine gravam jogo aberto/fechado e as sessoes
+        # (Steam Link, convidados do Remote Play Together, Moonlight) so em arquivo
+        # no PVC. Este container segue esses arquivos (somente leitura) e repete no
+        # stdout -> Loki so as linhas de evento, com a origem na frente. Le o
+        # game-exporter (metricas) e o painel (card). Ver steam-log-tail.sh.
+        # Fica no indice 1: os patches dos overlays usam containers/0 (steam-headless).
+        - name: steam-logs
+          image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          command: ["/bin/sh", "/opt/steam-logs/steam-log-tail.sh"]
+          env:
+            - name: STEAM_HOME
+              value: /steamhome
+            - name: STEAM_GAMES
+              value: /steamgames
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "5m"
+              memory: "8Mi"
+            limits:
+              cpu: "100m"
+              memory: "32Mi"
+          volumeMounts:
+            - name: home
+              mountPath: /steamhome
+              subPath: home
+              readOnly: true
+            # appmanifest_<appid>.acf da biblioteca: nome do jogo pelo AppID
+            - name: home
+              mountPath: /steamgames
+              subPath: games
+              readOnly: true
+            - name: steam-logs-script
+              mountPath: /opt/steam-logs
+              readOnly: true
       volumes:
         - name: home
           persistentVolumeClaim:
@@ -161,6 +203,9 @@ spec:
         - name: gpu-init
           configMap:
             name: steam-host-gpu
+        - name: steam-logs-script
+          configMap:
+            name: steam-host-logs
         - name: dshm
           emptyDir:
             medium: Memory

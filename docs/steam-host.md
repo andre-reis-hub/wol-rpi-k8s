@@ -282,6 +282,65 @@ cria o programa no supervisor (usuario `default`, log no `kubectl logs`).
 - Token no painel: `STEAM_HELPER_TOKEN` no `site/.env` do RPi (mesmo valor em
   todos os `steam-host-secrets`).
 
+## Jogo aberto e jogadores (sidecar `steam-logs`)
+
+A Steam e o Sunshine gravam os eventos que interessam **so em arquivo** no PVC;
+o stdout do container principal (que vai pro Loki) so tem supervisor, init e o
+helper. O sidecar `steam-logs` (`base/steam-log-tail.sh`, busybox, PVC montado
+somente leitura, usuario 1000) segue esses arquivos e repete no proprio stdout
+so as linhas de evento, com a origem na frente. Comeca do fim de cada arquivo
+(nao reenvia nada antigo a cada start), espera arquivo que ainda nao existe e
+segue a rotacao da Steam (`streaming_log.txt` -> `.previous.txt`).
+
+| Origem | Arquivo (no `/home/default` do pod) | Linhas repassadas |
+|---|---|---|
+| `[steam-log]` | (o proprio sidecar) | `iniciado` = pod novo: zera jogo e jogadores |
+| `[console]` | `.steam/steam/logs/console_log.txt` | `Game process added : AppID N` / `Game process removed: AppID N`; `Client version: N` (a Steam abriu de novo: zera tudo); `!! Steam controller device opened for index K.` / `Controller K disconnected` |
+| `[streaming]` | `.steam/steam/logs/streaming_log.txt` | `Streaming started to <dispositivo ou nome do convidado> at ...`; `Clearing capture only gameID` / `Setting capture only gameID to N`; `Game: <nome> (<appid>)` |
+| `[sunshine]` | `.cache/log/sunshine.log` | `CLIENT CONNECTED` / `CLIENT DISCONNECTED` (Moonlight); `Configuration UI available` (Sunshine abriu) |
+| `[appmanifest]` | `steamapps/appmanifest_N.acf` (home e `/mnt/games`) | `N "<nome do jogo>"`, emitido logo apos o `Game process added` |
+
+Exemplo (nomes ficticios):
+
+```
+[steam-log] iniciado: pod novo, estado de jogo e jogadores zerado
+[console] [2026-12-12 15:29:28] Game process added : AppID 416600 "steam-vgl ..."
+[appmanifest] 416600 "Full Metal Furies"
+[streaming] [2026-12-12 15:31:41][161.6] Clearing capture only gameID
+[streaming] [2026-12-12 15:31:43][163.2] Streaming started to Celular Exemplo Android 17 at 192.168.15.50:49897, ...
+[console] [2026-12-12 15:31:44] !! Steam controller device opened for index 0.
+[streaming] [2026-12-12 15:40:00][700.1] Setting capture only gameID to 416600
+[streaming] [2026-12-12 15:40:12][712.3] Streaming started to AmigoExemplo at 0.0.0.0:0, ...
+[console] [2026-12-12 15:40:13] !! Steam controller device opened for index 1.
+[console] [2026-12-12 15:52:09] Controller 1 disconnected
+```
+
+O que os logs da Steam (cliente 1794536281) permitem, visto nos arquivos de
+2026-12-01 a 12-12:
+
+- **Jogo aberto/fechado**: confiavel (`Game process added/removed`). Pod morto
+  com o jogo aberto nao gera `removed` (31 added x 19 removed no periodo): por
+  isso o estado zera no `[steam-log] iniciado` e no `Client version`.
+- **Sessao do Steam Link (host)**: `Streaming started to <dispositivo>` precedida
+  de `Clearing capture only gameID`.
+- **Convidado do Remote Play Together**: `Streaming started to <nome Steam do
+  convidado>` precedida de `Setting capture only gameID to <appid>`. Visto uma
+  vez so (2026-12-10, 1 convidado).
+- **Fim de cada sessao**: nao ha linha com o nome. `SessionStats` e `Encoding
+  complete` aparecem a cada troca de modo de video (nao servem). O que fecha por
+  cliente e o controle virtual: cada sessao abre um (`opened for index K`, ~1 s
+  depois do `Streaming started`) e o fim e `Controller K disconnected`.
+  Limite: um controle fisico no celular pode abrir um indice extra; esse indice
+  fica sem dono e e ignorado.
+- **SteamID -> nome sem API**: o `userdata/<id>/config/localconfig.vdf` tem o
+  bloco `friends` (accountid -> `name`), mas nao e preciso: o nome do convidado
+  ja vem no `Streaming started to`. Nenhum SteamID e usado.
+
+Loki: `{namespace="steam-host-01", container="steam-logs"}`. Volume baixo
+(dezenas de linhas por sessao). Validado em 2026-12-14 no pod real e, antes,
+repetindo os logs reais do PVC num busybox local (127/127 linhas do console,
+77/77 do streaming, inclusive com arquivo criado depois e rotacao).
+
 ## Varias instancias
 
 `steam-host-02` (2026-12-10): segunda conta Steam do André, sem jogo fixo
@@ -369,3 +428,13 @@ nao abrir o jogo no boot e dar Play pelo Big Picture); teste com amigos (RPT).
 | `/status` e `/login.png` do helper, chamados do RPi com o token | ok; captura so da janela de login, com o QR. Sem token: 403 |
 
 Pendente: login de verdade pelo QR (conta 2 do André) e teste com amigos (RPT).
+
+
+### 2026-12-14 (sidecar steam-logs)
+
+| Item | Resultado |
+|---|---|
+| Sidecar com os logs reais do PVC (busybox 1.36 local) | ok: todas as linhas de evento, nada antigo reenviado, rotacao e arquivo criado depois ok |
+| Apply do Deployment com o sidecar (01 e 02) | **incidente**: apliquei sem `spec.replicas` para "nao mexer"; a anotacao last-applied do ArgoCD tinha `replicas: 0`, o campo foi apagado e voltou ao default 1. Os dois hosts subiram; escalados a 0 em ~15 s (o 02 nem foi agendado; no 01 a Steam chegou a abrir). Aplicar Deployment de jogo a mao sempre com o `replicas` ao vivo |
+| Loki com o pod real | ok: stream `container="steam-logs"`, labels `namespace`, `instance`, `pod`; linhas `[steam-log]`, `[sunshine]`, `[console] Client version` |
+

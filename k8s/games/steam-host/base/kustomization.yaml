@@ -16,3 +16,8 @@ configMapGenerator:
       - 75-steam-host-gpu.sh
       # vigia do Big Picture + QR de login (servido so na LAN, com token)
       - steam-host-helper.py
+  # sidecar steam-logs: leva ao Loki os eventos que a Steam/Sunshine so gravam
+  # em arquivo (jogo aberto, sessoes do Steam Link e do Remote Play Together)
+  - name: steam-host-logs
+    files:
+      - steam-log-tail.sh
