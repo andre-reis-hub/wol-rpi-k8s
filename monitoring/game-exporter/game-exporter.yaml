@@ -66,4 +66,7 @@ metadata:
   labels: { release: monitoring }
 spec:
   selector: { matchLabels: { app: game-exporter } }
-  endpoints: [ { port: metrics, interval: 30s } ]
+  # honorLabels: steam_running_game/steam_player_online tem label "instance"
+  # (steam-host-01/02); sem isto o Prometheus renomeia para exported_instance.
+  # As metricas game_* nao tem instance: continuam com o do alvo.
+  endpoints: [ { port: metrics, interval: 30s, honorLabels: true } ]

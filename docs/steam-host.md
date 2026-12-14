@@ -360,6 +360,11 @@ quando o pod e recriado; dentro do pod zera no `Client version` (Steam reabriu).
 Deteccao falhou: `game_detection_ok=0` e as outras ficam com o ultimo valor
 (nunca um zero falso). Host desligado: tudo zera, `ok=1`.
 
+O ServiceMonitor `game-exporter` usa `honorLabels: true`: sem isso o Prometheus
+troca o `instance` dessas metricas pelo do alvo (`10.244.x.x:9109`) e guarda o
+`steam-host-01` em `exported_instance` (as `game_*` nao tem `instance` e seguem
+iguais).
+
 Grafana: dashboard "Homelab — Jogos & Servidores" (`monitoring/dashboards/homelab-jogos.yaml`),
 paineis "Steam — jogo aberto agora", "quem está jogando agora" e as linhas do tempo.
 
@@ -487,4 +492,7 @@ Pendente: login de verdade pelo QR (conta 2 do André) e teste com amigos (RPT).
 | Sidecar com os logs reais do PVC (busybox 1.36 local) | ok: todas as linhas de evento, nada antigo reenviado, rotacao e arquivo criado depois ok |
 | Apply do Deployment com o sidecar (01 e 02) | **incidente**: apliquei sem `spec.replicas` para "nao mexer"; a anotacao last-applied do ArgoCD tinha `replicas: 0`, o campo foi apagado e voltou ao default 1. Os dois hosts subiram; escalados a 0 em ~15 s (o 02 nem foi agendado; no 01 a Steam chegou a abrir). Aplicar Deployment de jogo a mao sempre com o `replicas` ao vivo |
 | Loki com o pod real | ok: stream `container="steam-logs"`, labels `namespace`, `instance`, `pod`; linhas `[steam-log]`, `[sunshine]`, `[console] Client version` |
+| Teste ao vivo (steam-host-01 ligado pelo `scale`, FMF abrindo sozinho) | ok: pod 2/2 em 21 s (o sidecar nao atrasa o Ready); `[appmanifest] 416600 "Full Metal Furies"` 26 s depois do `Client version`; exporter `steam_running_game{instance="steam-host-01",appid="416600",game="Full Metal Furies"} 1` e `game_server_up 1`, `game_players_online 0` |
+| Prometheus | o `instance` chegava como `exported_instance` (alvo sobrescrevia); corrigido com `honorLabels: true` no ServiceMonitor |
+| GPU com o FMF aberto (sem stream) | 29 % de uso, ~500 MB de VRAM (318 MB do jogo), 12 W, P8; por consumidor: `steam-host-01` ~400 MB, host (Xorg + gnome-shell) 62 MB |
 
