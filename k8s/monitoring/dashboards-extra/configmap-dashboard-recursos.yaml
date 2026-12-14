@@ -9,6 +9,9 @@ data:
   # ids FIXOS: o painel do RPi embute panel-1, panel-2, panel-5, panel-6 e os de GPU
   # (panel-8, panel-9, panel-10) por iframe (site/templates/dashboard.html).
   # Painel novo = id novo; nunca reaproveitar nem renumerar.
+  # Consultas de "agora" sempre agregadas (avg/sum/max): quando o pod do
+  # node-exporter e recriado, a janela de 6 h tem a serie do pod velho e a do
+  # novo, e um gauge sem agregacao desenha um medidor para cada.
   # GPU: metricas gpu_* do textfile do node-exporter (docs/gpu-metricas.md). O
   # "and on() (...mtime...)" esconde o valor se o coletor parou (arquivo velho).
   recursos.json: |
@@ -38,7 +41,7 @@ data:
           "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [{
-            "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100",
+            "expr": "(1 - (sum(node_memory_MemAvailable_bytes) / sum(node_memory_MemTotal_bytes))) * 100",
             "refId": "A" }],
           "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100,
             "thresholds": { "steps": [
@@ -89,8 +92,8 @@ data:
           "gridPos": { "h": 6, "w": 12, "x": 0, "y": 6 },
           "datasource": { "type": "prometheus", "uid": "${DS_PROM}" },
           "targets": [
-            { "expr": "(node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)", "legendFormat": "Usada", "refId": "A" },
-            { "expr": "node_memory_MemTotal_bytes", "legendFormat": "Total", "refId": "B" }
+            { "expr": "sum(node_memory_MemTotal_bytes) - sum(node_memory_MemAvailable_bytes)", "legendFormat": "Usada", "refId": "A" },
+            { "expr": "sum(node_memory_MemTotal_bytes)", "legendFormat": "Total", "refId": "B" }
           ],
           "fieldConfig": { "defaults": { "unit": "bytes" } },
           "options": { "colorMode": "value", "graphMode": "area" }
@@ -274,5 +277,5 @@ data:
       "time": { "from": "now-6h", "to": "now" },
       "title": "Recursos — CPU, RAM e GPU (jogos + i9)",
       "uid": "recursos-homelab",
-      "version": 2
+      "version": 3
     }
