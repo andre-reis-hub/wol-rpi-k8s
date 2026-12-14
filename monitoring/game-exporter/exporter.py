@@ -203,6 +203,7 @@ R_ST_GAME = re.compile(r'\] Game: (.+) \((\d+)\)$')
 R_ST_START = re.compile(r'Streaming started to (.*?) at \S+, audio channels')
 R_ST_CTRL_ON = re.compile(r'controller device opened for index (\d+)')
 R_ST_CTRL_OFF = re.compile(r'Controller (\d+) disconnected')
+R_ST_CONTA = re.compile(r'^\[conta\] "(.*)"$')  # PersonaName da conta logada (sidecar)
 # O controle virtual da sessao abre ~1 s depois do "Streaming started"
 STEAM_PAREAR_NS = 10 * 10**9
 
@@ -216,6 +217,8 @@ def steam_estado_de(linhas):
       virtual aberto em ate 10 s ('opened for index K'); termina em
       'Controller K disconnected'. Tipo pelo ultimo 'capture only gameID':
       Clearing -> host (Steam Link), Setting -> convidado (Remote Play Together).
+    - Host: nome da conta logada ('[conta] "<PersonaName>"' do sidecar) no lugar
+      do aparelho que o Steam Link loga; sem essa linha, o aparelho.
     - Moonlight: CLIENT CONNECTED/DISCONNECTED do Sunshine.
     - Zera: 'Client version' (a Steam abriu de novo) zera jogo e sessoes;
       'Configuration UI available' (Sunshine abriu) zera o Moonlight.
@@ -228,9 +231,14 @@ def steam_estado_de(linhas):
     proximo = 'host'
     moon = 0
     ordem = 0
+    conta = None     # PersonaName da conta logada no host ([conta] do sidecar)
     for ts, linha in sorted(linhas, key=lambda x: x[0]):
         if '] Client version: ' in linha and linha.startswith('[console]'):
             jogos, sessoes, pendente, proximo = {}, {}, None, 'host'
+            continue
+        m = R_ST_CONTA.match(linha)
+        if m:
+            conta = m.group(1)  # nao zera no 'Client version': a conta segue a mesma
             continue
         m = R_ST_MANIFEST.match(linha)
         if m:
@@ -284,6 +292,9 @@ def steam_estado_de(linhas):
         if tipo == 'convidado':
             n_conv += 1
             nome = nome or f'Convidado {n_conv}'
+        if tipo == 'host':
+            # o Steam Link so loga o aparelho; quem joga no host e a conta logada nele
+            nome = conta or nome
         jogadores.append((nome or 'Host', tipo))
     for i in range(moon):
         jogadores.append(('Moonlight' if i == 0 else f'Moonlight {i + 1}', 'moonlight'))

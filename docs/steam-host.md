@@ -299,11 +299,13 @@ segue a rotacao da Steam (`streaming_log.txt` -> `.previous.txt`).
 | `[streaming]` | `.steam/steam/logs/streaming_log.txt` | `Streaming started to <dispositivo ou nome do convidado> at ...`; `Clearing capture only gameID` / `Setting capture only gameID to N`; `Game: <nome> (<appid>)` |
 | `[sunshine]` | `.cache/log/sunshine.log` | `CLIENT CONNECTED` / `CLIENT DISCONNECTED` (Moonlight); `Configuration UI available` (Sunshine abriu) |
 | `[appmanifest]` | `steamapps/appmanifest_N.acf` (home e `/mnt/games`) | `N "<nome do jogo>"`, emitido logo apos o `Game process added` |
+| `[conta]` | `.steam/steam/config/loginusers.vdf` (lido a cada 30 s) | `"<PersonaName>"` da conta logada (a com `MostRecent` 1 ou o `timestamp` maior), no inicio do sidecar e quando muda. So o nome publico: login (`AccountName`) e SteamID nao saem do PVC |
 
 Exemplo (nomes ficticios):
 
 ```
 [steam-log] iniciado: pod novo, estado de jogo e jogadores zerado
+[conta] "Jogador Exemplo"
 [console] [2026-12-12 15:29:28] Game process added : AppID 416600 "steam-vgl ..."
 [appmanifest] 416600 "Full Metal Furies"
 [streaming] [2026-12-12 15:31:41][161.6] Clearing capture only gameID
@@ -322,7 +324,8 @@ O que os logs da Steam (cliente 1794536281) permitem, visto nos arquivos de
   com o jogo aberto nao gera `removed` (31 added x 19 removed no periodo): por
   isso o estado zera no `[steam-log] iniciado` e no `Client version`.
 - **Sessao do Steam Link (host)**: `Streaming started to <dispositivo>` precedida
-  de `Clearing capture only gameID`.
+  de `Clearing capture only gameID`. O log so tem o aparelho; quem joga e a conta
+  logada no host, entao exporter e painel mostram o `[conta]` (sem ele, o aparelho).
 - **Convidado do Remote Play Together**: `Streaming started to <nome Steam do
   convidado>` precedida de `Setting capture only gameID to <appid>`. Visto uma
   vez so (2026-12-10, 1 convidado).
@@ -355,7 +358,7 @@ quando o pod e recriado; dentro do pod zera no `Client version` (Steam reabriu).
 | `game_players_online` | `game` | host + convidados + Moonlight |
 | `game_detection_ok` | `game` | 0 se a API do k8s ou o Loki falharam |
 | `steam_running_game` | `instance`, `appid`, `game` | 1 por jogo aberto (some quando fecha) |
-| `steam_player_online` | `instance`, `player`, `tipo` | 1 por jogador; `tipo` = `host` (dispositivo do Steam Link), `convidado` (nome Steam no Remote Play Together) ou `moonlight` |
+| `steam_player_online` | `instance`, `player`, `tipo` | 1 por jogador; `tipo` = `host` (conta logada no host; sem o `[conta]`, o dispositivo do Steam Link), `convidado` (nome Steam no Remote Play Together) ou `moonlight` |
 
 Deteccao falhou: `game_detection_ok=0` e as outras ficam com o ultimo valor
 (nunca um zero falso). Host desligado: tudo zera, `ok=1`.
@@ -387,7 +390,7 @@ exporter (mudou la, muda aqui). Nao precisa de `pods/log`.
 
 - **🎮 Jogando agora: <jogo>** (nome do appmanifest). Reserva: o titulo da
   janela do jogo dado pelo helper (`/status`).
-- **Online agora:** `📱 <dispositivo>` (host pelo Steam Link), `👥 <nome Steam>`
+- **Online agora:** `📱 <conta do host>` (Steam Link; sem o `[conta]`, o aparelho), `👥 <nome Steam>`
   (convidado do Remote Play Together; sem nome -> `Convidado N`), `🌙 Moonlight`.
 - Ninguem conectado: "Ninguém conectado agora."; Loki ou API fora: "Não deu
   para ler quem está jogando (logs indisponíveis)".

@@ -616,6 +616,7 @@ R_ST_GAME = re.compile(r'\] Game: (.+) \((\d+)\)$')
 R_ST_START = re.compile(r'Streaming started to (.*?) at \S+, audio channels')
 R_ST_CTRL_ON = re.compile(r'controller device opened for index (\d+)')
 R_ST_CTRL_OFF = re.compile(r'Controller (\d+) disconnected')
+R_ST_CONTA = re.compile(r'^\[conta\] "(.*)"$')  # PersonaName da conta logada (sidecar)
 STEAM_PAREAR_NS = 10 * 10**9  # controle virtual abre ~1 s depois do Streaming started
 
 
@@ -625,13 +626,19 @@ def steam_estado_de(linhas):
     dona do proximo controle virtual aberto em ate 10 s e termina no
     'Controller K disconnected'; host ou convidado pelo ultimo 'capture only
     gameID' (Clearing = host, Setting = convidado do Remote Play Together).
+    Host: nome da conta logada ([conta] do sidecar) no lugar do aparelho.
     Moonlight pelo Sunshine. 'Client version' (Steam reabriu) zera jogo e sessoes.
     Retorna {'jogos': {appid: nome}, 'jogadores': [(nome, tipo)]}."""
     nomes, jogos, sessoes = {}, {}, {}
     pendente, proximo, moon, ordem = None, 'host', 0, 0
+    conta = None  # PersonaName da conta logada no host ([conta] do sidecar)
     for ts, linha in sorted(linhas, key=lambda x: x[0]):
         if '] Client version: ' in linha and linha.startswith('[console]'):
             jogos, sessoes, pendente, proximo = {}, {}, None, 'host'
+            continue
+        m = R_ST_CONTA.match(linha)
+        if m:
+            conta = m.group(1)  # nao zera no 'Client version': a conta segue a mesma
             continue
         m = R_ST_MANIFEST.match(linha)
         if m:
@@ -684,6 +691,9 @@ def steam_estado_de(linhas):
         if tipo == 'convidado':
             n_conv += 1
             nome = nome or f'Convidado {n_conv}'
+        if tipo == 'host':
+            # o Steam Link so loga o aparelho; quem joga no host e a conta logada nele
+            nome = conta or nome
         jogadores.append((nome or 'Host', tipo))
     for i in range(moon):
         jogadores.append(('Moonlight' if i == 0 else f'Moonlight {i + 1}', 'moonlight'))
