@@ -196,7 +196,9 @@ argocd login argocd.areis-solution.com --username admin --grpc-web
 
 ### Conectar repo e criar Application
 ```bash
-argocd repo add https://github.com/andre-reis-hub/wol-rpi-k8s.git --username andre-reis-hub --password <PAT>
+# Repo publico: sem token (desde 2026-12-14; o PAT antigo venceu e derrubou o sync).
+# So use --username/--password se o repo virar privado (PAT fine-grained, so leitura, guardado no Vault).
+argocd repo add https://github.com/andre-reis-hub/wol-rpi-k8s.git
 
 argocd app create wol-infra \
   --repo https://github.com/andre-reis-hub/wol-rpi-k8s.git \
@@ -246,4 +248,4 @@ free -h
 | superblock inválido | Corrupção após resize | `mkfs.ext4 -F /dev/nvme1n1p2` |
 | Vault sealed após reboot | Comportamento esperado | `vault operator unseal` ou auto-unseal |
 | ArgoCD downtime no deploy | PV ReadWriteOnce | Aceito para homelab — auto-unseal resolve |
-| PAT GitHub expirado | Token vencido | Gerar novo PAT e `argocd repo update` |
+| Apps `Unknown`, "Invalid username or token" | Token do repo vencido (aconteceu em 12/12/2026) | Repo e publico: tirar o token (`kubectl -n argocd patch secret <repo-...> --type=json -p='[{"op":"remove","path":"/data/username"},{"op":"remove","path":"/data/password"}]'`) e `kubectl -n argocd annotate applications --all argocd.argoproj.io/refresh=hard --overwrite` |
