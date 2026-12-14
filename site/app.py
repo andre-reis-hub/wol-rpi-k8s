@@ -70,6 +70,9 @@ PALWORLD_API_PASS = os.environ.get('PALWORLD_API_PASS', '')
 
 LOKI_URL = os.environ.get('LOKI_URL', 'http://192.168.15.14:31100')
 LOKI_WINDOW_HOURS = int(os.environ.get('LOKI_WINDOW_HOURS', '12'))
+# Host Steam: eventos do sidecar steam-logs do pod atual (o pod vive dias com o
+# jogo aberto; filtrar pelo pod ja zera tudo quando ele e recriado)
+STEAM_LOKI_WINDOW_HOURS = int(os.environ.get('STEAM_LOKI_WINDOW_HOURS', '168'))
 CHAT_LIMIT = int(os.environ.get('CHAT_LIMIT', '10'))
 
 WAKING_TIMEOUT = 300
@@ -140,7 +143,7 @@ GAMES = {
         'ip_local': '192.168.15.14',
         'porta_novnc': 8083,
         'porta_helper': 8084,       # steam-host-helper: status + QR de login
-        'fonte_players': None,
+        'fonte_players': 'steam',  # sidecar steam-logs -> Loki (docs/steam-host.md)
         'chat_filtro': None,
         'chat_regex': None,
     },
@@ -154,7 +157,7 @@ GAMES = {
         'ip_local': '192.168.15.14',
         'porta_novnc': 8083,
         'porta_helper': 8084,
-        'fonte_players': None,
+        'fonte_players': 'steam',  # sidecar steam-logs -> Loki (docs/steam-host.md)
         'chat_filtro': None,
         'chat_regex': None,
     },
@@ -394,12 +397,12 @@ def get_palworld_players():
     return []
 
 
-def _loki_query_range(logql, hours):
+def _loki_query_range(logql, hours, direction='forward', limit=2000):
     try:
         end = datetime.utcnow()
         start = end - timedelta(hours=hours)
         params = {'query': logql, 'start': str(int(start.timestamp() * 1e9)),
-                  'end': str(int(end.timestamp() * 1e9)), 'limit': '2000', 'direction': 'forward'}
+                  'end': str(int(end.timestamp() * 1e9)), 'limit': str(limit), 'direction': direction}
         r = requests.get(f'{LOKI_URL}/loki/api/v1/query_range', params=params, timeout=5)
         if r.status_code == 200:
             return r.json().get('data', {}).get('result', [])
@@ -469,6 +472,11 @@ def get_players(game, ligado):
         return [], True
     if g['fonte_players'] == 'rest':
         return get_palworld_players(), True
+    elif g['fonte_players'] == 'steam':
+        est = get_steam_estado(game)
+        if est is None:
+            return [], False
+        return steam_rotulos(est['jogadores']), True
     elif g['fonte_players'] == 'loki_valheim':
         nomes = get_valheim_players()
         if nomes is None:
@@ -597,6 +605,125 @@ def get_valheim_players():
             online.pop(m_close.group(1), None)
     return [n for n in online.values() if n]
 
+
+# ---- Host Steam: linhas do sidecar steam-logs (k8s/games/steam-host/base/steam-log-tail.sh) ----
+# Mesma logica do monitoring/game-exporter/exporter.py (steam_estado_de): mudou
+# la, muda aqui.
+R_ST_ADD = re.compile(r'Game process added : AppID (\d+)')
+R_ST_DEL = re.compile(r'Game process removed: AppID (\d+)')
+R_ST_MANIFEST = re.compile(r'^\[appmanifest\] (\d+) "(.*)"$')
+R_ST_GAME = re.compile(r'\] Game: (.+) \((\d+)\)$')
+R_ST_START = re.compile(r'Streaming started to (.*?) at \S+, audio channels')
+R_ST_CTRL_ON = re.compile(r'controller device opened for index (\d+)')
+R_ST_CTRL_OFF = re.compile(r'Controller (\d+) disconnected')
+STEAM_PAREAR_NS = 10 * 10**9  # controle virtual abre ~1 s depois do Streaming started
+
+
+def steam_estado_de(linhas):
+    """Estado do host Steam a partir das linhas [(ts_ns, linha)] do sidecar de UM pod.
+    Jogo: 'Game process added/removed'. Sessao: 'Streaming started to <nome>' e
+    dona do proximo controle virtual aberto em ate 10 s e termina no
+    'Controller K disconnected'; host ou convidado pelo ultimo 'capture only
+    gameID' (Clearing = host, Setting = convidado do Remote Play Together).
+    Moonlight pelo Sunshine. 'Client version' (Steam reabriu) zera jogo e sessoes.
+    Retorna {'jogos': {appid: nome}, 'jogadores': [(nome, tipo)]}."""
+    nomes, jogos, sessoes = {}, {}, {}
+    pendente, proximo, moon, ordem = None, 'host', 0, 0
+    for ts, linha in sorted(linhas, key=lambda x: x[0]):
+        if '] Client version: ' in linha and linha.startswith('[console]'):
+            jogos, sessoes, pendente, proximo = {}, {}, None, 'host'
+            continue
+        m = R_ST_MANIFEST.match(linha)
+        if m:
+            nomes[m.group(1)] = m.group(2)
+            continue
+        m = R_ST_ADD.search(linha)
+        if m:
+            jogos[m.group(1)] = True
+            continue
+        m = R_ST_DEL.search(linha)
+        if m:
+            jogos.pop(m.group(1), None)
+            continue
+        m = R_ST_GAME.search(linha)
+        if m:
+            if m.group(2) != '0':
+                nomes.setdefault(m.group(2), m.group(1).strip())
+            continue
+        if 'Clearing capture only gameID' in linha:
+            proximo = 'host'
+            continue
+        if 'Setting capture only gameID to' in linha:
+            proximo = 'convidado'
+            continue
+        m = R_ST_START.search(linha)
+        if m:
+            ordem += 1
+            pendente = (ts, ordem, m.group(1).strip(), proximo)
+            continue
+        m = R_ST_CTRL_ON.search(linha)
+        if m:
+            if pendente and ts - pendente[0] <= STEAM_PAREAR_NS:
+                sessoes[m.group(1)] = pendente[1:]
+            pendente = None
+            continue
+        m = R_ST_CTRL_OFF.search(linha)
+        if m:
+            sessoes.pop(m.group(1), None)
+            continue
+        if linha.startswith('[sunshine]'):
+            if 'Configuration UI available' in linha:
+                moon = 0
+            elif 'CLIENT DISCONNECTED' in linha:
+                moon = max(0, moon - 1)
+            elif 'CLIENT CONNECTED' in linha:
+                moon += 1
+    peso = {'host': 0, 'convidado': 1}
+    jogadores, n_conv = [], 0
+    for _, nome, tipo in sorted(sessoes.values(), key=lambda x: (peso[x[2]], x[0])):
+        if tipo == 'convidado':
+            n_conv += 1
+            nome = nome or f'Convidado {n_conv}'
+        jogadores.append((nome or 'Host', tipo))
+    for i in range(moon):
+        jogadores.append(('Moonlight' if i == 0 else f'Moonlight {i + 1}', 'moonlight'))
+    return {'jogos': {a: nomes.get(a, f'App {a}') for a in jogos}, 'jogadores': jogadores}
+
+
+def steam_rotulos(jogadores):
+    """Texto das etiquetas do card: host = dispositivo do Steam Link."""
+    icone = {'host': '📱', 'convidado': '👥', 'moonlight': '🌙'}
+    return [f"{icone.get(t, '')} {n}".strip() for n, t in jogadores]
+
+
+def get_steam_estado(game):
+    """Estado do host Steam (steam_estado_de) do pod atual, ou None se nao deu
+    para saber (API do k8s ou Loki fora). Sem pod de pe: estado vazio."""
+    g = GAMES[game]
+    ns = g['namespace']
+    try:
+        url = f"{K8S_API}/api/v1/namespaces/{ns}/pods?labelSelector=app%3D{g['deployment']}"
+        r = requests.get(url, headers=_k8s_headers(), verify=_k8s_verify(), timeout=5)
+        if r.status_code != 200:
+            return None
+        pods = [p['metadata']['name'] for p in r.json().get('items', [])
+                if not p['metadata'].get('deletionTimestamp')
+                and p.get('status', {}).get('phase') in ('Running', 'Pending')]
+    except Exception:
+        return None
+    if not pods:
+        return {'jogos': {}, 'jogadores': []}
+    logql = f'{{namespace="{ns}", container="steam-logs", pod="{pods[0]}"}}'
+    result = _loki_query_range(logql, STEAM_LOKI_WINDOW_HOURS, direction='backward', limit=5000)
+    if result is None:
+        return None
+    # backward = mais novo primeiro: inverte para o sort estavel manter a ordem
+    # original em empates de timestamp
+    linhas = [(int(ts), l) for st in result for ts, l in st.get('values', [])]
+    linhas.reverse()
+    return steam_estado_de(linhas)
+
+
 def get_tunnel_url():
     return os.environ.get('TUNNEL_URL')
 
@@ -715,7 +842,16 @@ def game_fragment(game):
         elif pronto:
             r = helper_get(game, '/status')
             helper = r.json() if r is not None else None
-    players, fonte_ok = get_players(game, ligado) if online else ([], True)
+    steam_jogo = None
+    if g.get('fonte_players') == 'steam':
+        # uma consulta so: jogo aberto + quem esta jogando (sidecar steam-logs)
+        est = get_steam_estado(game) if (online and ligado) else {'jogos': {}, 'jogadores': []}
+        fonte_ok = est is not None
+        players = steam_rotulos(est['jogadores']) if est else []
+        if est and est['jogos']:
+            steam_jogo = ', '.join(sorted(est['jogos'].values()))
+    else:
+        players, fonte_ok = get_players(game, ligado) if online else ([], True)
     metrics = get_palworld_metrics() if (online and ligado and g['fonte_players'] == 'rest') else None
     chat = get_loki_chat(game)  # sempre, mesmo desligado (mostra historico)
     host = get_public_host()
@@ -733,7 +869,7 @@ def game_fragment(game):
         endereco=endereco, is_admin=is_admin, chat=chat,
         pendente=pendente, pronto=pronto, gpu_caiu=gpu_caiu,
         gpu_agente=g.get('tipo') == 'stream' and gpu_falhou(load_state(), online),
-        bloqueado_por=bloqueado_por, helper=helper,
+        bloqueado_por=bloqueado_por, helper=helper, steam_jogo=steam_jogo,
     )
 
 

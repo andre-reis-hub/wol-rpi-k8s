@@ -87,7 +87,12 @@
     {% endfor %}
 </p>
 {% elif g.tipo == 'stream' %}
-{# streaming: sem contagem de jogadores (ver Fase 4 do docs/steam-host.md) #}
+{# streaming: quem esta jogando vem dos logs da Steam (docs/steam-host.md, sidecar steam-logs) #}
+{% if pronto and fonte_ok %}
+<p><small style="color: var(--pico-muted-color);">Ninguém conectado agora.</small></p>
+{% elif pronto %}
+<p><small style="color: var(--pico-muted-color);">Não deu para ler quem está jogando (logs indisponíveis).</small></p>
+{% endif %}
 {% elif not metrics %}
     {% if fonte_ok %}
     <p><small style="color: var(--pico-muted-color);">Nenhum jogador online no momento.</small></p>
@@ -117,8 +122,9 @@
 <p style="font-size: 0.95rem; margin-bottom: 0.4rem;">
     📱 Abra o app <strong>Steam Link</strong> (celular, TV ou PC) e escolha este PC.
 </p>
-{% if helper and helper.jogo %}
-<p style="font-size: 0.85rem; margin-bottom: 0.4rem;">🎮 Aberto agora: <strong>{{ helper.jogo }}</strong></p>
+{# Jogo aberto: logs da Steam via Loki (sidecar steam-logs); reserva: titulo da janela pelo helper #}
+{% if steam_jogo or (helper and helper.jogo) %}
+<p style="font-size: 0.95rem; margin-bottom: 0.4rem;">🎮 Jogando agora: <strong>{{ steam_jogo or helper.jogo }}</strong></p>
 {% endif %}
 {% endif %}
 <details style="margin-top: 0.25rem;">

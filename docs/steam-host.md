@@ -372,6 +372,25 @@ kubectl -n monitoring rollout restart deploy/game-exporter
 kubectl apply -f monitoring/dashboards/homelab-jogos.yaml
 ```
 
+### Painel (card do host Steam)
+
+`site/app.py`: `steam-host-01/02` com `fonte_players: 'steam'`. A cada refresh
+do card (30 s), com o host ligado, `get_steam_estado()` lista o pod atual
+(Role `game-scaler` ja da list pods) e le do Loki (`LOKI_URL`, NodePort 31100)
+as linhas do sidecar desse pod; `steam_estado_de()` e a mesma logica do
+exporter (mudou la, muda aqui). Nao precisa de `pods/log`.
+
+- **🎮 Jogando agora: <jogo>** (nome do appmanifest). Reserva: o titulo da
+  janela do jogo dado pelo helper (`/status`).
+- **Online agora:** `📱 <dispositivo>` (host pelo Steam Link), `👥 <nome Steam>`
+  (convidado do Remote Play Together; sem nome -> `Convidado N`), `🌙 Moonlight`.
+- Ninguem conectado: "Ninguém conectado agora."; Loki ou API fora: "Não deu
+  para ler quem está jogando (logs indisponíveis)".
+- Sobrevive a reinicio do painel (nada fica em memoria; tudo vem do Loki).
+
+Aplicar no RPi: `git pull` + `sudo systemctl restart wol-panel` (sem variavel
+nova no `.env`; `STEAM_LOKI_WINDOW_HOURS` opcional, padrao 168).
+
 ## Varias instancias
 
 `steam-host-02` (2026-12-10): segunda conta Steam do André, sem jogo fixo
