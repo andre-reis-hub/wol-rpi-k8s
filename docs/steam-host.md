@@ -339,6 +339,12 @@ O que os logs da Steam (cliente 1794536281) permitem, visto nos arquivos de
   bloco `friends` (accountid -> `name`), mas nao e preciso: o nome do convidado
   ja vem no `Streaming started to`. Nenhum SteamID e usado.
 
+Mudar o `steam-log-tail.sh` muda o hash do ConfigMap gerado
+(`steam-host-logs-<hash>`) e reinicia o pod no sync do ArgoCD: fazer o push com
+os dois hosts desligados. As Applications nao tem `prune`, entao o ConfigMap
+antigo fica `OutOfSync`; depois do sync, apagar o antigo nos dois namespaces
+(`kubectl -n steam-host-0N delete cm steam-host-logs-<hash antigo>`).
+
 Loki: `{namespace="steam-host-01", container="steam-logs"}`. Volume baixo
 (dezenas de linhas por sessao). Validado em 2026-12-14 no pod real e, antes,
 repetindo os logs reais do PVC num busybox local (127/127 linhas do console,
