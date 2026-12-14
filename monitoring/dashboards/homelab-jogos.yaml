@@ -122,6 +122,76 @@ data:
               "max": 1
             }
           }
+        },
+        {
+          "id": 6,
+          "title": "🎮 Steam — jogo aberto agora",
+          "description": "steam_running_game (sidecar steam-logs -> Loki -> game-exporter). Ver docs/steam-host.md.",
+          "type": "stat",
+          "gridPos": { "h": 5, "w": 12, "x": 0, "y": 14 },
+          "datasource": { "type": "prometheus", "uid": "$datasource" },
+          "targets": [
+            { "expr": "max by (instance, game, appid) (steam_running_game)", "legendFormat": "{{instance}}: {{game}}", "instant": true, "refId": "A" }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "nenhum jogo aberto",
+              "color": { "mode": "fixed", "fixedColor": "blue" }
+            }
+          },
+          "options": { "colorMode": "background", "graphMode": "none", "textMode": "name", "reduceOptions": { "calcs": ["lastNotNull"] } }
+        },
+        {
+          "id": 7,
+          "title": "👥 Steam — quem está jogando agora",
+          "description": "steam_player_online: host (Steam Link/dispositivo), convidado (Remote Play Together, nome Steam) e moonlight.",
+          "type": "stat",
+          "gridPos": { "h": 5, "w": 12, "x": 12, "y": 14 },
+          "datasource": { "type": "prometheus", "uid": "$datasource" },
+          "targets": [
+            { "expr": "max by (instance, player, tipo) (steam_player_online)", "legendFormat": "{{player}} ({{tipo}})", "instant": true, "refId": "A" }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "ninguém",
+              "color": { "mode": "fixed", "fixedColor": "green" }
+            }
+          },
+          "options": { "colorMode": "background", "graphMode": "none", "textMode": "name", "reduceOptions": { "calcs": ["lastNotNull"] } }
+        },
+        {
+          "id": 8,
+          "title": "Steam — jogo aberto (linha do tempo)",
+          "type": "state-timeline",
+          "gridPos": { "h": 7, "w": 12, "x": 0, "y": 19 },
+          "datasource": { "type": "prometheus", "uid": "$datasource" },
+          "targets": [
+            { "expr": "max by (instance, game) (steam_running_game)", "legendFormat": "{{instance}} · {{game}}", "refId": "A" }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "fixed", "fixedColor": "blue" },
+              "mappings": [ { "type": "value", "options": { "1": { "text": "aberto" } } } ]
+            }
+          },
+          "options": { "showValue": "never", "mergeValues": true }
+        },
+        {
+          "id": 9,
+          "title": "Steam — quem jogou (linha do tempo)",
+          "type": "state-timeline",
+          "gridPos": { "h": 7, "w": 12, "x": 12, "y": 19 },
+          "datasource": { "type": "prometheus", "uid": "$datasource" },
+          "targets": [
+            { "expr": "max by (player, tipo) (steam_player_online)", "legendFormat": "{{player}} ({{tipo}})", "refId": "A" }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "fixed", "fixedColor": "green" },
+              "mappings": [ { "type": "value", "options": { "1": { "text": "jogando" } } } ]
+            }
+          },
+          "options": { "showValue": "never", "mergeValues": true }
         }
       ],
       "templating": {

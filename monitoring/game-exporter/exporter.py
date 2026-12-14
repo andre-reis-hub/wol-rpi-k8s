@@ -18,6 +18,9 @@ PALWORLD_API_URL = os.environ.get('PALWORLD_API_URL', '')
 PALWORLD_API_USER = os.environ.get('PALWORLD_API_USER', 'admin')
 PALWORLD_API_PASS = os.environ.get('PALWORLD_API_PASS', '')
 SCRAPE_INTERVAL = int(os.environ.get('SCRAPE_INTERVAL', '30'))
+# steam-host: eventos do sidecar steam-logs do pod atual (um pod vive dias com o
+# jogo aberto; o filtro por pod ja zera o estado quando o pod e recriado)
+STEAM_LOKI_WINDOW_HOURS = int(os.environ.get('STEAM_LOKI_WINDOW_HOURS', '168'))
 EXPORTER_PORT = int(os.environ.get('EXPORTER_PORT', '9109'))
 
 GAMES = {
@@ -42,6 +45,16 @@ GAMES = {
     'enshrouded': {
         'namespace': 'enshrouded', 'deployment': 'enshrouded-server',
         'fonte_players': 'log_remote',
+    },
+    # Steam headless (docs/steam-host.md): jogo aberto e quem esta jogando
+    # (host pelo Steam Link/Moonlight + convidados do Remote Play Together)
+    'steam-host-01': {
+        'namespace': 'steam-host-01', 'deployment': 'steam-host',
+        'fonte_players': 'steam',
+    },
+    'steam-host-02': {
+        'namespace': 'steam-host-02', 'deployment': 'steam-host',
+        'fonte_players': 'steam',
     },
 }
 
@@ -72,12 +85,12 @@ def get_replicas(game):
         pass
     return None
 
-def _loki_range(logql, hours):
+def _loki_range(logql, hours, direction='forward', limit=2000):
     try:
         end = datetime.utcnow()
         start = end - timedelta(hours=hours)
         params = {'query': logql, 'start': str(int(start.timestamp() * 1e9)),
-                  'end': str(int(end.timestamp() * 1e9)), 'limit': '2000', 'direction': 'forward'}
+                  'end': str(int(end.timestamp() * 1e9)), 'limit': str(limit), 'direction': direction}
         r = requests.get(f'{LOKI_URL}/loki/api/v1/query_range', params=params, timeout=6)
         if r.status_code == 200:
             return r.json().get('data', {}).get('result', [])
@@ -182,6 +195,137 @@ def log_remote_players(game):
     except Exception:
         return None
 
+# ---- steam-host: linhas do sidecar steam-logs (k8s/games/steam-host/base/steam-log-tail.sh) ----
+R_ST_ADD = re.compile(r'Game process added : AppID (\d+)')
+R_ST_DEL = re.compile(r'Game process removed: AppID (\d+)')
+R_ST_MANIFEST = re.compile(r'^\[appmanifest\] (\d+) "(.*)"$')
+R_ST_GAME = re.compile(r'\] Game: (.+) \((\d+)\)$')
+R_ST_START = re.compile(r'Streaming started to (.*?) at \S+, audio channels')
+R_ST_CTRL_ON = re.compile(r'controller device opened for index (\d+)')
+R_ST_CTRL_OFF = re.compile(r'Controller (\d+) disconnected')
+# O controle virtual da sessao abre ~1 s depois do "Streaming started"
+STEAM_PAREAR_NS = 10 * 10**9
+
+
+def steam_estado_de(linhas):
+    """Estado do host Steam a partir das linhas [(ts_ns, linha)] do sidecar de UM pod.
+
+    - Jogo: 'Game process added/removed : AppID N'; nome pelo [appmanifest] ou
+      pelo 'Game: <nome> (<appid>)' do streaming_log; sem nome -> 'App N'.
+    - Sessao: 'Streaming started to <nome> at ...' e dona do proximo controle
+      virtual aberto em ate 10 s ('opened for index K'); termina em
+      'Controller K disconnected'. Tipo pelo ultimo 'capture only gameID':
+      Clearing -> host (Steam Link), Setting -> convidado (Remote Play Together).
+    - Moonlight: CLIENT CONNECTED/DISCONNECTED do Sunshine.
+    - Zera: 'Client version' (a Steam abriu de novo) zera jogo e sessoes;
+      'Configuration UI available' (Sunshine abriu) zera o Moonlight.
+    Retorna {'jogos': {appid: nome}, 'jogadores': [(nome, tipo)]}, tipo em
+    host | convidado | moonlight."""
+    nomes = {}       # appid -> nome (nao zera: nome do jogo nao muda)
+    jogos = {}       # appid -> True
+    sessoes = {}     # indice do controle -> (ordem, nome, tipo)
+    pendente = None  # (ts, ordem, nome, tipo) esperando o controle
+    proximo = 'host'
+    moon = 0
+    ordem = 0
+    for ts, linha in sorted(linhas, key=lambda x: x[0]):
+        if '] Client version: ' in linha and linha.startswith('[console]'):
+            jogos, sessoes, pendente, proximo = {}, {}, None, 'host'
+            continue
+        m = R_ST_MANIFEST.match(linha)
+        if m:
+            nomes[m.group(1)] = m.group(2)
+            continue
+        m = R_ST_ADD.search(linha)
+        if m:
+            jogos[m.group(1)] = True
+            continue
+        m = R_ST_DEL.search(linha)
+        if m:
+            jogos.pop(m.group(1), None)
+            continue
+        m = R_ST_GAME.search(linha)
+        if m:
+            if m.group(2) != '0':
+                nomes.setdefault(m.group(2), m.group(1).strip())
+            continue
+        if 'Clearing capture only gameID' in linha:
+            proximo = 'host'
+            continue
+        if 'Setting capture only gameID to' in linha:
+            proximo = 'convidado'
+            continue
+        m = R_ST_START.search(linha)
+        if m:
+            ordem += 1
+            pendente = (ts, ordem, m.group(1).strip(), proximo)
+            continue
+        m = R_ST_CTRL_ON.search(linha)
+        if m:
+            if pendente and ts - pendente[0] <= STEAM_PAREAR_NS:
+                sessoes[m.group(1)] = pendente[1:]
+            pendente = None
+            continue
+        m = R_ST_CTRL_OFF.search(linha)
+        if m:
+            sessoes.pop(m.group(1), None)
+            continue
+        if linha.startswith('[sunshine]'):
+            if 'Configuration UI available' in linha:
+                moon = 0
+            elif 'CLIENT DISCONNECTED' in linha:
+                moon = max(0, moon - 1)
+            elif 'CLIENT CONNECTED' in linha:
+                moon += 1
+    peso = {'host': 0, 'convidado': 1}
+    jogadores = []
+    n_conv = 0
+    for _, nome, tipo in sorted(sessoes.values(), key=lambda x: (peso[x[2]], x[0])):
+        if tipo == 'convidado':
+            n_conv += 1
+            nome = nome or f'Convidado {n_conv}'
+        jogadores.append((nome or 'Host', tipo))
+    for i in range(moon):
+        jogadores.append(('Moonlight' if i == 0 else f'Moonlight {i + 1}', 'moonlight'))
+    return {'jogos': {a: nomes.get(a, f'App {a}') for a in jogos}, 'jogadores': jogadores}
+
+
+def steam_pod_atual(ns):
+    """Nome do pod do steam-host que esta de pe ('' se nenhum; None se a API falhou)."""
+    try:
+        url = f"{K8S_API}/api/v1/namespaces/{ns}/pods?labelSelector=app%3Dsteam-host"
+        r = requests.get(url, headers=_headers(), verify=_verify(), timeout=4)
+        if r.status_code != 200:
+            return None
+        for pod in r.json().get('items', []):
+            if pod['metadata'].get('deletionTimestamp'):
+                continue
+            if pod.get('status', {}).get('phase') in ('Running', 'Pending'):
+                return pod['metadata']['name']
+        return ''
+    except Exception:
+        return None
+
+
+def steam_estado(game):
+    """Estado do host Steam (ver steam_estado_de) ou None se a deteccao falhou."""
+    ns = GAMES[game]['namespace']
+    pod = steam_pod_atual(ns)
+    if pod is None:
+        return None
+    if not pod:
+        return {'jogos': {}, 'jogadores': []}
+    logql = f'{{namespace="{ns}", container="steam-logs", pod="{pod}"}}'
+    res = _loki_range(logql, STEAM_LOKI_WINDOW_HOURS, direction='backward', limit=5000)
+    if res is None:
+        return None
+    # backward = mais novo primeiro: inverte para o sort estavel manter a ordem
+    # original em empates de timestamp
+    linhas = [(int(ts), l) for st in res for ts, l in st.get('values', [])]
+    linhas.reverse()
+    return steam_estado_de(linhas)
+
+
 def players_for(game):
     """Retorna (qtd, ok). ok=False = detecção falhou (NÃO confiar no zero)."""
     g = GAMES[game]
@@ -200,13 +344,49 @@ def players_for(game):
 m_players = Gauge('game_players_online', 'Jogadores online por jogo', ['game'])
 m_up = Gauge('game_server_up', 'Servidor ligado (replicas>0)', ['game'])
 m_ok = Gauge('game_detection_ok', 'Deteccao funcionou (1) ou falhou (0)', ['game'])
+m_steam_jogo = Gauge('steam_running_game', 'Jogo aberto no host Steam (1 por jogo aberto)',
+                     ['instance', 'appid', 'game'])
+m_steam_jogador = Gauge('steam_player_online',
+                        'Quem esta jogando no host Steam (tipo: host, convidado, moonlight)',
+                        ['instance', 'player', 'tipo'])
+_steam_series = {}  # instance -> (set de labels de jogo, set de labels de jogador)
+
+
+def _steam_publica(game, est):
+    """Publica o estado e apaga as series que sumiram (jogo fechado, jogador saiu)."""
+    jogos = {(game, a, n) for a, n in est['jogos'].items()}
+    jogadores = {(game, n, t) for n, t in est['jogadores']}
+    antes_j, antes_p = _steam_series.get(game, (set(), set()))
+    for lb in antes_j - jogos:
+        m_steam_jogo.remove(*lb)
+    for lb in antes_p - jogadores:
+        m_steam_jogador.remove(*lb)
+    for lb in jogos:
+        m_steam_jogo.labels(*lb).set(1)
+    for lb in jogadores:
+        m_steam_jogador.labels(*lb).set(1)
+    _steam_series[game] = (jogos, jogadores)
+
+
+def collect_steam(game, up):
+    """Falha na deteccao: ok=0 e os valores anteriores ficam (nunca um zero falso)."""
+    est = steam_estado(game) if up else {'jogos': {}, 'jogadores': []}
+    if est is None:
+        m_ok.labels(game=game).set(0)
+        return
+    m_players.labels(game=game).set(len(est['jogadores']))
+    m_ok.labels(game=game).set(1)
+    _steam_publica(game, est)
+
 
 def collect():
     for game in GAMES:
         rep = get_replicas(game)
         up = 1 if (rep or 0) > 0 else 0
         m_up.labels(game=game).set(up)
-        if up:
+        if GAMES[game]['fonte_players'] == 'steam':
+            collect_steam(game, up)
+        elif up:
             qtd, ok = players_for(game)
             m_players.labels(game=game).set(qtd)
             m_ok.labels(game=game).set(1 if ok else 0)

@@ -341,6 +341,37 @@ Loki: `{namespace="steam-host-01", container="steam-logs"}`. Volume baixo
 repetindo os logs reais do PVC num busybox local (127/127 linhas do console,
 77/77 do streaming, inclusive com arquivo criado depois e rotacao).
 
+### Metricas (game-exporter)
+
+`monitoring/game-exporter/exporter.py`, fonte `steam` (entradas `steam-host-01`
+e `steam-host-02` em `GAMES`). A cada 30 s: acha o pod atual do namespace
+(`app=steam-host`) e le do Loki `{namespace, container="steam-logs", pod=<atual>}`
+dos ultimos 7 dias (`STEAM_LOKI_WINDOW_HOURS`). Filtrar pelo pod ja zera tudo
+quando o pod e recriado; dentro do pod zera no `Client version` (Steam reabriu).
+
+| Metrica | Labels | Valor |
+|---|---|---|
+| `game_server_up` | `game` | 1 se o Deployment tem replicas > 0 |
+| `game_players_online` | `game` | host + convidados + Moonlight |
+| `game_detection_ok` | `game` | 0 se a API do k8s ou o Loki falharam |
+| `steam_running_game` | `instance`, `appid`, `game` | 1 por jogo aberto (some quando fecha) |
+| `steam_player_online` | `instance`, `player`, `tipo` | 1 por jogador; `tipo` = `host` (dispositivo do Steam Link), `convidado` (nome Steam no Remote Play Together) ou `moonlight` |
+
+Deteccao falhou: `game_detection_ok=0` e as outras ficam com o ultimo valor
+(nunca um zero falso). Host desligado: tudo zera, `ok=1`.
+
+Grafana: dashboard "Homelab — Jogos & Servidores" (`monitoring/dashboards/homelab-jogos.yaml`),
+paineis "Steam — jogo aberto agora", "quem está jogando agora" e as linhas do tempo.
+
+Aplicar depois de mudar o exporter:
+
+```bash
+kubectl create configmap game-exporter-code --from-file=exporter.py=monitoring/game-exporter/exporter.py \
+  -n monitoring --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n monitoring rollout restart deploy/game-exporter
+kubectl apply -f monitoring/dashboards/homelab-jogos.yaml
+```
+
 ## Varias instancias
 
 `steam-host-02` (2026-12-10): segunda conta Steam do André, sem jogo fixo
