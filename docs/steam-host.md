@@ -259,6 +259,17 @@ e um desktop com a conta Steam logada.
 
 ## steam-host-helper (vigia do Big Picture + QR de login)
 
+**Steam que nao abriu (desde 2026-12-18).** O `start-dumb-udev.sh` da imagem
+reinicia o Xorg uma vez quando os controles virtuais do Sunshine aparecem
+(normalmente 8-10 s apos o start, antes da Steam). Se cai depois de a Steam
+comecar a abrir (~18 s, visto em 14/12 12:16 e 18/12 22:27), a Steam morre junto
+e o autostart nao roda de novo: pod Ready, painel em "ligando", sem Steam. O
+helper, nos primeiros 10 min do pod, abre a Steam com o comando do
+`~/.config/autostart/Steam.desktop` se ela estiver ausente por 60 s com o X de pe
+(no maximo 2 vezes; log `~/.cache/log/steam-helper-start.log` e no stdout do
+container). Correcao manual: `kubectl -n steam-host-0N exec <pod> -c steam-headless
+-- supervisorctl -c /etc/supervisord.conf start steam`.
+
 `base/steam-host-helper.py`, no ConfigMap `steam-host-gpu`; o `75-steam-host-gpu.sh`
 cria o programa no supervisor (usuario `default`, log no `kubectl logs`).
 
